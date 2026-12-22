@@ -726,7 +726,37 @@ button { cursor: pointer; }
 /* Bottom floating reactions & chat dock */
 .social-dock {
   position: fixed;
-  bottom: 14px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-lg);
+  z-index: 400;
+  max-width: calc(100vw - 20px);
+}
+.dock-emojis-inline { display: flex; align-items: center; gap: 2px; }
+.dock-emoji-toggle {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  font-size: 1.15rem;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.emoji-popover {
+  position: fixed;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 60px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -737,8 +767,25 @@ button { cursor: pointer; }
   border: 1.5px solid var(--border);
   border-radius: 999px;
   box-shadow: var(--shadow-lg);
-  z-index: 400;
-  max-width: calc(100vw - 24px);
+  z-index: 430;
+  animation: vPop 0.18s ease;
+}
+.voice-unblock-bar {
+  position: fixed;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 2px solid var(--gold);
+  background: var(--gold-soft);
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 800;
+  box-shadow: var(--shadow-lg);
+  z-index: 460;
+  white-space: nowrap;
+  animation: vBounce 1.4s ease-in-out infinite;
 }
 .react-btn {
   width: 36px;
@@ -867,10 +914,10 @@ button { cursor: pointer; }
 }
 .unread-badge {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  min-width: 18px;
-  height: 18px;
+  top: -4px;
+  right: -4px;
+  min-width: 19px;
+  height: 19px;
   border-radius: 999px;
   background: var(--p0);
   color: #fff;
@@ -880,6 +927,12 @@ button { cursor: pointer; }
   align-items: center;
   justify-content: center;
   padding: 0 4px;
+  border: 2px solid var(--surface);
+  animation: badgePulse 1.6s ease-in-out infinite;
+}
+@keyframes badgePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.18); }
 }
 
 /* Chat Drawer */
@@ -965,8 +1018,9 @@ button { cursor: pointer; }
 .playlist-opt.picked { border-color: var(--plum); background: var(--plum-soft); }
 
 /* Toast */
-.toast-container { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 980; pointer-events: none; max-width: calc(100vw - 24px); }
-.toast { padding: 9px 16px; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: 0.84rem; font-weight: 700; box-shadow: var(--shadow-lg); animation: toastIn 0.2s ease; }
+.toast-container { position: fixed; top: 66px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; z-index: 980; pointer-events: none; max-width: calc(100vw - 24px); }
+.toast { padding: 9px 16px; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: 0.84rem; font-weight: 700; box-shadow: var(--shadow-lg); animation: toastIn 0.2s ease; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast.is-clickable { pointer-events: auto; cursor: pointer; background: var(--p1-dark); border: 1.5px solid rgba(255,255,255,0.22); }
 @keyframes toastIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 
 /* Celebratory Victory / Tie Spotlight Overlay */
@@ -1129,11 +1183,59 @@ button { cursor: pointer; }
   .leave-btn span { display: inline; }
 }
 
+@media (max-width: 640px) {
+  .dock-emojis-inline { display: none; }
+  .dock-emoji-toggle { display: inline-flex; }
+  .social-dock {
+    padding: 6px 8px;
+    gap: 6px;
+    width: auto;
+    max-width: calc(100vw - 16px);
+  }
+  .voice-toggle-btn { height: 38px; padding: 0 12px; font-size: 0.82rem; }
+  .chat-toggle-btn { height: 38px; padding: 0 12px; font-size: 0.82rem; }
+  .voice-mini-btn { width: 36px; height: 36px; }
+  .voice-invite-bar {
+    width: calc(100vw - 24px);
+    justify-content: space-between;
+    border-radius: 18px;
+    padding: 10px 12px;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 62px);
+  }
+  .chat-drawer {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 62px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: 55vh;
+  }
+}
+
+@media (max-width: 520px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .brand-name { font-size: 1.22rem; }
+  .topbar-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .room-pill {
+    flex: 1;
+    justify-content: center;
+    padding: 0 8px;
+    min-width: 0;
+  }
+  .icon-btn { height: 36px; min-width: 36px; padding: 0 8px; font-size: 0.8rem; }
+  .leave-btn { padding: 0 10px; }
+}
+
 @media (max-width: 440px) {
   .games-grid { grid-template-columns: 1fr; }
   .join-form-row { flex-direction: column; align-items: stretch; }
-  .social-dock { gap: 2px; padding: 5px 7px; }
-  .react-btn { width: 31px; height: 31px; font-size: 1.05rem; }
-  .voice-toggle-btn { padding: 0 9px; height: 32px; font-size: 0.76rem; }
-  .chat-toggle-btn { padding: 0 9px; height: 32px; font-size: 0.76rem; }
+  .scoreboard-bar { gap: 8px; }
+  .score-avatar { width: 36px; height: 36px; font-size: 1.15rem; }
+  .score-mid { font-size: 1.3rem; gap: 6px; }
 }

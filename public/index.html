@@ -186,6 +186,11 @@
     </main>
   </div>
 
+  <!-- Audio autoplay unlock prompt (shown only if mobile browser pauses remote voice) -->
+  <button type="button" id="voice-unblock-btn" class="voice-unblock-bar hidden">
+    🔊 Tap to hear your partner
+  </button>
+
   <!-- Incoming live voice chat prompt -->
   <div id="voice-invite-bar" class="voice-invite-bar hidden" role="status">
     <span id="voice-invite-text">📞 Voice chat invite</span>
@@ -195,13 +200,26 @@
     </div>
   </div>
 
-  <!-- Floating social dock (visible when both players are in room) -->
-  <div id="social-dock" class="social-dock hidden">
+  <!-- Mobile floating emoji popover -->
+  <div id="emoji-popover" class="emoji-popover hidden" role="menu" aria-label="Reactions">
     <button type="button" class="react-btn" data-react="❤️" aria-label="Send heart">❤️</button>
     <button type="button" class="react-btn" data-react="😂" aria-label="Send laugh">😂</button>
     <button type="button" class="react-btn" data-react="🔥" aria-label="Send fire">🔥</button>
     <button type="button" class="react-btn" data-react="👏" aria-label="Send clap">👏</button>
     <button type="button" class="react-btn" data-react="🥺" aria-label="Send cute">🥺</button>
+    <button type="button" class="react-btn" data-react="🎉" aria-label="Send party">🎉</button>
+  </div>
+
+  <!-- Floating social dock (visible when both players are in room) -->
+  <div id="social-dock" class="social-dock hidden">
+    <div class="dock-emojis-inline">
+      <button type="button" class="react-btn" data-react="❤️" aria-label="Send heart">❤️</button>
+      <button type="button" class="react-btn" data-react="😂" aria-label="Send laugh">😂</button>
+      <button type="button" class="react-btn" data-react="🔥" aria-label="Send fire">🔥</button>
+      <button type="button" class="react-btn" data-react="👏" aria-label="Send clap">👏</button>
+      <button type="button" class="react-btn" data-react="🥺" aria-label="Send cute">🥺</button>
+    </div>
+    <button type="button" class="dock-emoji-toggle" id="emoji-toggle-btn" aria-label="Reactions" title="Reactions">😊</button>
     <span class="dock-divider"></span>
     <button type="button" class="voice-toggle-btn" id="voice-start-btn" title="Start live voice chat">
       <span id="voice-btn-icon">🎙️</span><span id="voice-btn-label">Voice</span>
@@ -209,7 +227,7 @@
     <button type="button" class="voice-mini-btn hidden" id="voice-mute-btn" title="Mute / Unmute mic" aria-label="Toggle microphone mute">🎤</button>
     <button type="button" class="voice-mini-btn is-hangup hidden" id="voice-hangup-btn" title="End voice chat" aria-label="End voice chat">✕</button>
     <button type="button" class="chat-toggle-btn" id="chat-toggle-btn">
-      <span>💬</span><span>Chat</span>
+      <span>💬</span><span class="dock-chat-label">Chat</span>
       <span id="chat-unread" class="unread-badge hidden">0</span>
     </button>
   </div>

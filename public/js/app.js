@@ -45,7 +45,10 @@ const state = {
   victoryDismissed: false,
   victoryTimer: null,
   lastRoundKey: null,
-  voice: { status: 'idle', muted: false, partnerMuted: false, localSpeaking: false, partnerSpeaking: false, callerName: '', elapsedSec: 0 },
+  lastSeenChatId: null,
+  chatFlashInterval: null,
+  emojiPopoverOpen: false,
+  voice: { status: 'idle', mode: 'p2p', muted: false, partnerMuted: false, localSpeaking: false, partnerSpeaking: false, audioBlocked: false, callerName: '', elapsedSec: 0 },
 };
 
 state.myAvatar = state.prefs.avatar || '🦊';
@@ -64,17 +67,63 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function showToast(msg) {
+function showToast(msg, onClick = null) {
   const wrap = $('toast-container');
   const el = document.createElement('div');
-  el.className = 'toast';
+  el.className = `toast${onClick ? ' is-clickable' : ''}`;
   el.textContent = msg;
+  if (onClick) {
+    el.addEventListener('click', () => {
+      onClick();
+      el.remove();
+    });
+  }
   wrap.appendChild(el);
   setTimeout(() => {
     el.style.opacity = '0';
     el.style.transition = 'opacity 0.25s ease';
     setTimeout(() => el.remove(), 260);
-  }, 2400);
+  }, onClick ? 4200 : 2500);
+}
+
+function closeAllModals() {
+  ['modal-game-setup', 'modal-theme', 'modal-wheel', 'modal-playlist', 'modal-history', 'modal-leave'].forEach((id) => {
+    $(id)?.classList.add('hidden');
+  });
+  $('emoji-popover')?.classList.add('hidden');
+  state.emojiPopoverOpen = false;
+}
+
+function openChatDrawer() {
+  state.chatOpen = true;
+  state.unreadChat = 0;
+  stopChatTitleFlash();
+  const msgs = state.room?.chat || [];
+  if (msgs.length) state.lastSeenChatId = msgs[msgs.length - 1].id;
+  $('chat-drawer')?.classList.remove('hidden');
+  $('emoji-popover')?.classList.add('hidden');
+  state.emojiPopoverOpen = false;
+  updateUnreadBadge();
+  const list = $('chat-list');
+  if (list) list.scrollTop = list.scrollHeight;
+  setTimeout(() => $('chat-input')?.focus(), 60);
+}
+
+function startChatTitleFlash(senderName) {
+  if (!document.hidden || state.chatFlashInterval) return;
+  let flip = false;
+  state.chatFlashInterval = setInterval(() => {
+    flip = !flip;
+    document.title = flip ? `💬 ${senderName} sent a message!` : DEFAULT_TITLE;
+  }, 950);
+}
+
+function stopChatTitleFlash() {
+  if (state.chatFlashInterval) {
+    clearInterval(state.chatFlashInterval);
+    state.chatFlashInterval = null;
+    if (!state.titleFlashInterval) document.title = DEFAULT_TITLE;
+  }
 }
 
 // Rate-limited celebration helpers (prevents double audio/confetti from game + hub)
@@ -388,7 +437,10 @@ function renderVoiceUI() {
   const muteBtn = $('voice-mute-btn');
   const hangupBtn = $('voice-hangup-btn');
   const inviteBar = $('voice-invite-bar');
+  const unblockBtn = $('voice-unblock-btn');
   if (!startBtn) return;
+
+  unblockBtn?.classList.toggle('hidden', !(v.audioBlocked && (v.status === 'connected' || v.status === 'connecting')));
 
   startBtn.className = 'voice-toggle-btn';
   if (v.status === 'idle') {
@@ -424,6 +476,7 @@ function renderVoiceUI() {
     if (v.localSpeaking || v.partnerSpeaking) startBtn.classList.add('is-speaking');
     icon.textContent = '🟢';
     label.textContent = formatVoiceTime(v.elapsedSec);
+    startBtn.title = v.mode === 'relay' ? 'Live voice chat (relay mode)' : 'Live voice chat (direct)';
     muteBtn.classList.remove('hidden');
     muteBtn.classList.toggle('is-muted', v.muted);
     muteBtn.textContent = v.muted ? '🔇' : '🎤';
@@ -856,8 +909,36 @@ function syncTurnAlert() {
   }
 }
 
+function rejoinActiveRoomIfNeeded() {
+  if (!state.roomCode || !state.token) return;
+  socket.emit('room:join', { code: state.roomCode, token: state.token }, (res) => {
+    if (res?.ok && res.state) {
+      state.room = res.state;
+      state.roomCode = res.state.code;
+      syncUnreadFromRoom(res.state);
+      renderRoom(null);
+    } else if (res?.error && /not found/i.test(res.error)) {
+      clearSession(state.roomCode);
+      state.room = null;
+      state.roomCode = null;
+      state.token = null;
+      updateUrl();
+      renderRoom(null);
+    }
+  });
+}
+
+// Re-sync automatically whenever mobile OS reconnects socket or user returns to the tab!
+socket.on('connect', () => {
+  rejoinActiveRoomIfNeeded();
+});
+
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) stopTitleFlash();
+  if (!document.hidden) {
+    stopTitleFlash();
+    stopChatTitleFlash();
+    rejoinActiveRoomIfNeeded();
+  }
 });
 
 // Undo banner
@@ -1005,12 +1086,17 @@ function renderRoom(lastEvent) {
 
   if (!inRoom) {
     hideVictoryOverlay();
+    closeAllModals();
     $('view-lobby').classList.add('hidden');
     $('view-game').classList.add('hidden');
     $('chat-drawer').classList.add('hidden');
+    $('emoji-popover')?.classList.add('hidden');
+    $('voice-invite-bar')?.classList.add('hidden');
+    $('voice-unblock-btn')?.classList.add('hidden');
     unmountCurrentGame();
     stopTimerLoop();
     stopTitleFlash();
+    stopChatTitleFlash();
     return;
   }
 
@@ -1225,10 +1311,34 @@ async function openHistoryModal() {
     : `<div style="text-align:center;color:var(--ink-soft);padding:18px;">No finished games yet. Play your first match!</div>`;
 }
 
+function syncUnreadFromRoom(room) {
+  const msgs = room?.chat || [];
+  if (!msgs.length) return;
+  if (state.chatOpen) {
+    state.lastSeenChatId = msgs[msgs.length - 1].id;
+    state.unreadChat = 0;
+    updateUnreadBadge();
+    return;
+  }
+  if (!state.lastSeenChatId) {
+    state.lastSeenChatId = msgs[msgs.length - 1].id;
+    return;
+  }
+  const idx = msgs.findIndex((m) => m.id === state.lastSeenChatId);
+  if (idx >= 0) {
+    const missed = msgs.slice(idx + 1).filter((m) => m.seat !== room.mySeat).length;
+    if (missed > 0) {
+      state.unreadChat = missed;
+      updateUnreadBadge();
+    }
+  }
+}
+
 // Socket Listeners (atomic state + event handling — single render per move!)
 socket.on('room:state', (nextRoom) => {
   state.room = nextRoom;
   state.roomCode = nextRoom.code;
+  syncUnreadFromRoom(nextRoom);
   renderRoom(null);
 });
 
@@ -1296,6 +1406,7 @@ socket.on('game:started', (data) => {
     state.roomCode = data.state.code;
   }
   hideVictoryOverlay();
+  closeAllModals();
   state.victoryDismissed = false;
   state.lastTurnMine = null;
   // Cleanly remount so rematches never carry stale animation timers or selection state
@@ -1349,7 +1460,15 @@ socket.on('hub:chat', (data) => {
   if (!state.chatOpen && data.message.seat !== state.room.mySeat) {
     state.unreadChat += 1;
     updateUnreadBadge();
-    audio.pop();
+    audio.chatPing();
+    haptics([15, 25, 15]);
+    const preview = data.message.text.length > 44
+      ? `${data.message.text.slice(0, 44)}…`
+      : data.message.text;
+    showToast(`💬 ${data.message.name}: ${preview}`, openChatDrawer);
+    startChatTitleFlash(data.message.name);
+  } else if (state.chatOpen) {
+    state.lastSeenChatId = data.message.id;
   }
 });
 
@@ -1473,17 +1592,30 @@ function wireUI() {
   document.querySelectorAll('.react-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       socket.emit('hub:reaction', { code: state.roomCode, item: btn.dataset.react });
+      $('emoji-popover')?.classList.add('hidden');
+      state.emojiPopoverOpen = false;
     });
   });
 
+  $('emoji-toggle-btn')?.addEventListener('click', () => {
+    state.emojiPopoverOpen = !state.emojiPopoverOpen;
+    $('emoji-popover')?.classList.toggle('hidden', !state.emojiPopoverOpen);
+    audio.click();
+  });
+
   $('chat-toggle-btn').addEventListener('click', () => {
-    state.chatOpen = !state.chatOpen;
-    $('chat-drawer').classList.toggle('hidden', !state.chatOpen);
     if (state.chatOpen) {
-      state.unreadChat = 0;
-      updateUnreadBadge();
-      $('chat-input').focus();
+      state.chatOpen = false;
+      $('chat-drawer').classList.add('hidden');
+    } else {
+      openChatDrawer();
     }
+  });
+
+  // Audio unlock safety button for iOS Safari
+  $('voice-unblock-btn')?.addEventListener('click', () => {
+    voiceChat.unlockPlayback();
+    audio.pop();
   });
 
   // Live Voice Chat buttons

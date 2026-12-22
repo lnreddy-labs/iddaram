@@ -88,16 +88,18 @@ function attachSocketHandlers(io, rooms, store) {
           if (typeof cb === 'function') cb({ ok: false, error: result.error });
           return;
         }
-        const { room, player, reconnected, joinedNow } = result;
+        const { room, player, reconnected, joinedNow, silentSync } = result;
         socket.join(room.code);
         if (typeof cb === 'function') {
           cb({ ok: true, token: player.token, reconnected, state: rooms.serializeForPlayer(room, player.seat) });
         }
-        emitRoomState(
-          room,
-          joinedNow ? 'player:joined' : reconnected ? 'player:reconnected' : null,
-          { seat: player.seat, name: player.name, avatar: player.avatar }
-        );
+        if (!silentSync) {
+          emitRoomState(
+            room,
+            joinedNow ? 'player:joined' : reconnected ? 'player:reconnected' : null,
+            { seat: player.seat, name: player.name, avatar: player.avatar }
+          );
+        }
       } catch (err) {
         if (typeof cb === 'function') cb({ ok: false, error: 'Could not join room.' });
       }

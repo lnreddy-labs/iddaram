@@ -131,6 +131,7 @@ class HubRoomManager {
     if (token) {
       const existing = room.players.find((p) => p.token === token);
       if (existing) {
+        const wasConnected = existing.connected && existing.socketId === socketId;
         if (existing.socketId && existing.socketId !== socketId) {
           this.socketToRoom.delete(existing.socketId);
         }
@@ -142,7 +143,7 @@ class HubRoomManager {
           this.socketToRoom.set(socketId, { code: room.code, seat: existing.seat });
         }
         this._touch(room);
-        return { room, player: existing, reconnected: true, joinedNow: false };
+        return { room, player: existing, reconnected: !wasConnected, joinedNow: false, silentSync: wasConnected };
       }
     }
 
