@@ -94,7 +94,7 @@ const sosPlugin = {
     name: 'SOS',
     tagline: 'Place S or O to spell combos & chain extra turns',
     description: 'Classic paper-and-pen couple favorite! Score points for every S-O-S you complete.',
-    icon: '🔤',
+    icon: '🆘',
     accent: 'coral',
     category: ['Strategy', 'Classic', 'Word'],
     duration: '3–7 min',

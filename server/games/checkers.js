@@ -400,7 +400,7 @@ module.exports = {
     name: 'Checkers',
     tagline: 'Jump, chain captures & crown your kings',
     description: 'Classic 8×8 Draughts with multi-jump chains, king promotion, and optional forced-capture rule.',
-    icon: '🔴',
+    icon: '👑',
     accent: 'coral',
     category: ['Board', 'Strategy', 'Classic'],
     duration: '5–12 min',
