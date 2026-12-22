@@ -41,6 +41,9 @@ const state = {
   setupGameId: null,
   lastCelebrateAt: 0,
   lastEndSoundAt: 0,
+  victoryDismissed: false,
+  victoryTimer: null,
+  lastRoundKey: null,
 };
 
 state.myAvatar = state.prefs.avatar || '🦊';
@@ -73,11 +76,126 @@ function showToast(msg) {
 }
 
 // Rate-limited celebration helpers (prevents double audio/confetti from game + hub)
-function celebrateConfetti(count = 110) {
+function celebrateConfetti(count = 120, opts = {}) {
   const now = Date.now();
-  if (now - state.lastCelebrateAt < 1200) return;
+  if (!opts.force && now - state.lastCelebrateAt < 1200) return;
   state.lastCelebrateAt = now;
-  launchConfetti(count);
+  launchConfetti(count, opts);
+}
+
+function hideVictoryOverlay() {
+  if (state.victoryTimer) {
+    clearTimeout(state.victoryTimer);
+    state.victoryTimer = null;
+  }
+  $('victory-overlay')?.classList.add('hidden');
+}
+
+function renderVictoryOverlay() {
+  const overlay = $('victory-overlay');
+  const r = state.room;
+  if (!overlay || r?.status !== 'finished' || !r.game?.result || state.victoryDismissed) {
+    overlay?.classList.add('hidden');
+    return;
+  }
+
+  const res = r.game.result;
+  const iWon = !res.isTie && res.winnerSeat === r.mySeat;
+  const winner = res.winnerSeat === 0 || res.winnerSeat === 1 ? r.players[res.winnerSeat] : null;
+  const me = r.players[r.mySeat];
+  const partner = r.players[r.mySeat === 0 ? 1 : 0];
+  const wins = r.score?.wins || [0, 0];
+  const pl = r.playlist;
+
+  const card = overlay.querySelector('.victory-card');
+  card.className = `victory-card ${res.isTie ? 'is-tie' : iWon ? 'is-win' : 'is-loss'}`;
+
+  if (res.isTie) {
+    $('victory-badge').textContent = '🤝';
+    $('victory-avatar-wrap').innerHTML = `
+      <div class="victory-avatar">${escapeHtml(r.players[0]?.avatar || '🦊')}</div>
+      <div class="victory-avatar">${escapeHtml(r.players[1]?.avatar || '🐰')}</div>
+    `;
+    $('victory-title').textContent = "It's a Tie!";
+  } else {
+    $('victory-badge').textContent = iWon ? '🏆' : '👑';
+    $('victory-avatar-wrap').innerHTML = `<div class="victory-avatar">${escapeHtml(winner?.avatar || '🎉')}</div>`;
+    $('victory-title').textContent = iWon
+      ? `You Won, ${me?.name || ''}!`
+      : `${winner?.name || 'Partner'} Won!`;
+  }
+
+  $('victory-subtitle').textContent = res.summary || (r.game?.meta?.name || 'Great game!');
+  $('victory-score-pill').innerHTML = `
+    <span>${escapeHtml(r.players[0]?.avatar || '')} ${escapeHtml(r.players[0]?.name || 'P1')} <strong>${wins[0]}</strong></span>
+    <span style="color:var(--ink-soft);">—</span>
+    <span><strong>${wins[1]}</strong> ${escapeHtml(r.players[1]?.name || 'P2')} ${escapeHtml(r.players[1]?.avatar || '')}</span>
+  `;
+
+  const rematchLabel = me?.rematchReady
+    ? 'Waiting for partner…'
+    : partner?.rematchReady
+      ? 'Accept Rematch!'
+      : 'Rematch';
+
+  let playlistBtn = '';
+  if (pl && pl.active) {
+    if (pl.completed) {
+      const pLeader = pl.wins[0] > pl.wins[1] ? r.players[0]?.name : pl.wins[1] > pl.wins[0] ? r.players[1]?.name : null;
+      $('victory-title').textContent = pLeader ? `🏆 ${pLeader} Wins Game Night!` : '🏆 Game Night Tied!';
+      playlistBtn = `<button type="button" class="btn btn-secondary btn-lg" id="v-playlist-next">Finish Game Night</button>`;
+    } else {
+      playlistBtn = `<button type="button" class="btn btn-secondary btn-lg" id="v-playlist-next">Next Game (${pl.currentIndex + 2}/${pl.totalGames}) →</button>`;
+    }
+  }
+
+  $('victory-actions').innerHTML = `
+    ${playlistBtn}
+    <button type="button" class="btn btn-primary btn-lg" id="v-rematch" ${me?.rematchReady ? 'disabled' : ''}>${rematchLabel}</button>
+    <div class="victory-actions-row">
+      <button type="button" class="btn btn-soft" id="v-see-board">See Board</button>
+      <button type="button" class="btn btn-soft" id="v-all-games">All Games</button>
+    </div>
+  `;
+
+  $('v-rematch')?.addEventListener('click', () => {
+    audio.pop();
+    socket.emit('game:rematch', { code: state.roomCode, token: state.token });
+  });
+  $('v-see-board')?.addEventListener('click', () => {
+    state.victoryDismissed = true;
+    hideVictoryOverlay();
+  });
+  $('v-all-games')?.addEventListener('click', () => {
+    hideVictoryOverlay();
+    socket.emit('game:lobby', { code: state.roomCode, token: state.token });
+  });
+  $('v-playlist-next')?.addEventListener('click', () => {
+    hideVictoryOverlay();
+    socket.emit('playlist:next', { code: state.roomCode, token: state.token });
+  });
+
+  overlay.classList.remove('hidden');
+}
+
+function scheduleVictoryReveal() {
+  if (state.victoryDismissed) return;
+  if (state.victoryTimer) return;
+  const gameId = state.room?.game?.id;
+  // Brief pause on dice/animation games so players see their winning move land first
+  const delay = gameId === 'snakesladders' || gameId === 'ludo' ? 680 : 380;
+  state.victoryTimer = setTimeout(() => {
+    state.victoryTimer = null;
+    if (state.room?.status === 'finished' && !state.victoryDismissed) {
+      const res = state.room.game?.result;
+      if (res && !res.isTie && res.winnerSeat === state.room.mySeat) {
+        celebrateConfetti(160, { grand: true, force: true });
+      } else if (res && res.isTie) {
+        celebrateConfetti(90, { grand: false, force: true });
+      }
+      renderVictoryOverlay();
+    }
+  }, delay);
 }
 
 function playEndSound(kind) {
@@ -808,6 +926,7 @@ function renderRoom(lastEvent) {
   $('room-timer-field')?.classList.toggle('hidden', !inRoom);
 
   if (!inRoom) {
+    hideVictoryOverlay();
     $('view-lobby').classList.add('hidden');
     $('view-game').classList.add('hidden');
     $('chat-drawer').classList.add('hidden');
@@ -826,6 +945,9 @@ function renderRoom(lastEvent) {
   });
 
   if (r.status === 'lobby') {
+    hideVictoryOverlay();
+    state.victoryDismissed = false;
+    state.lastRoundKey = null;
     unmountCurrentGame();
     stopTimerLoop();
     stopTitleFlash();
@@ -898,6 +1020,11 @@ function renderRoom(lastEvent) {
     updateTimerLoop();
     syncTurnAlert();
     syncGameMount(lastEvent);
+
+    if (r.status === 'finished' && !$('victory-overlay').classList.contains('hidden')) {
+      // Keep rematch button state synced inside open Victory overlay
+      renderVictoryOverlay();
+    }
   }
 }
 
@@ -1020,38 +1147,90 @@ async function openHistoryModal() {
     : `<div style="text-align:center;color:var(--ink-soft);padding:18px;">No finished games yet. Play your first match!</div>`;
 }
 
-// Socket Listeners
+// Socket Listeners (atomic state + event handling — single render per move!)
 socket.on('room:state', (nextRoom) => {
   state.room = nextRoom;
   state.roomCode = nextRoom.code;
   renderRoom(null);
 });
 
+socket.on('hub:gameSelected', (data) => {
+  if (data?.state) {
+    state.room = data.state;
+    state.roomCode = data.state.code;
+  }
+  renderRoom(null);
+});
+
+socket.on('hub:returnedToLobby', (data) => {
+  if (data?.state) {
+    state.room = data.state;
+    state.roomCode = data.state.code;
+  }
+  hideVictoryOverlay();
+  state.victoryDismissed = false;
+  state.lastRoundKey = null;
+  renderRoom(null);
+});
+
 socket.on('player:joined', (info) => {
+  if (info?.state) {
+    state.room = info.state;
+    state.roomCode = info.state.code;
+  }
   audio.score();
   showToast(`${info.avatar} ${info.name} joined! Pick a game to play.`);
   celebrateConfetti(45);
+  renderRoom(null);
 });
 
 socket.on('player:reconnected', (info) => {
+  if (info?.state) {
+    state.room = info.state;
+    state.roomCode = info.state.code;
+  }
   showToast(`${info.avatar} ${info.name} is back!`);
+  renderRoom(null);
 });
 
 socket.on('player:disconnected', (info) => {
+  if (info?.state) {
+    state.room = info.state;
+    state.roomCode = info.state.code;
+  }
   showToast(`${info.name} disconnected — waiting to reconnect…`);
+  renderRoom(null);
 });
 
 socket.on('player:left', (info) => {
+  if (info?.state) {
+    state.room = info.state;
+    state.roomCode = info.state.code;
+  }
+  hideVictoryOverlay();
   showToast(`${info.avatar || ''} ${info.name} left the room.`);
+  renderRoom(null);
 });
 
-socket.on('game:started', () => {
-  audio.score();
+socket.on('game:started', (data) => {
+  if (data?.state) {
+    state.room = data.state;
+    state.roomCode = data.state.code;
+  }
+  hideVictoryOverlay();
+  state.victoryDismissed = false;
   state.lastTurnMine = null;
+  // Cleanly remount so rematches never carry stale animation timers or selection state
+  unmountCurrentGame();
+  audio.score();
   if (state.room) renderRoom({ type: 'started' });
 });
 
 socket.on('game:event', (data) => {
+  if (data?.state) {
+    state.room = data.state;
+    state.roomCode = data.state.code;
+  }
   if (data?.finished && data.result && state.room) {
     const r = state.room;
     const res = data.result;
@@ -1059,7 +1238,6 @@ socket.on('game:event', (data) => {
       playEndSound('tie');
     } else if (res.winnerSeat === r.mySeat) {
       playEndSound('win');
-      celebrateConfetti(140);
       haptics([30, 40, 30]);
     } else {
       playEndSound('lose');
@@ -1072,6 +1250,9 @@ socket.on('game:event', (data) => {
       isTie: res.isTie,
       summary: res.summary,
     });
+    renderRoom(data?.event || null);
+    scheduleVictoryReveal();
+    return;
   }
   if (state.room) renderRoom(data?.event || null);
 });
@@ -1100,14 +1281,24 @@ socket.on('hub:wheelResult', (data) => {
 });
 
 socket.on('game:undoRequested', (data) => {
+  if (data?.state) {
+    state.room = data.state;
+    state.roomCode = data.state.code;
+  }
   if (data.fromSeat !== state.room?.mySeat) {
     audio.turnPing();
     showToast('Partner asked to undo last move');
   }
+  renderRoom(null);
 });
 
 socket.on('game:undoResolved', (data) => {
+  if (data?.state) {
+    state.room = data.state;
+    state.roomCode = data.state.code;
+  }
   showToast(data.accepted ? '↩ Last move undone!' : 'Undo declined');
+  renderRoom(null);
 });
 
 // Event Wiring

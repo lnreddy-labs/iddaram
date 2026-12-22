@@ -48,13 +48,15 @@ let rootEl = null;
 let currentCtx = null;
 let currentState = null;
 let pendingRollLock = false;
-let lastAnimatedHistoryLen = 0;
+let animLock = false;
+let lastAnimatedRollKey = '';
 let displayPositions = [0, 0];
 let displayedDice = null;
 let isTumbling = false;
 let activeSlideTimeout = null;
 let activeTumbleTimeout = null;
 let activeTumbleInterval = null;
+let activeAnimUnlockTimeout = null;
 
 function clearTimers() {
   if (activeSlideTimeout) {
@@ -69,6 +71,16 @@ function clearTimers() {
     clearInterval(activeTumbleInterval);
     activeTumbleInterval = null;
   }
+  if (activeAnimUnlockTimeout) {
+    clearTimeout(activeAnimUnlockTimeout);
+    activeAnimUnlockTimeout = null;
+  }
+}
+
+function getRollKey(state) {
+  if (!state?.lastRoll) return '';
+  const lr = state.lastRoll;
+  return `${state.history?.length || 0}:${lr.seat}:${lr.dice}:${lr.from}:${lr.mid}:${lr.to}`;
 }
 
 function escapeHtml(str) {
@@ -335,6 +347,15 @@ function getPawnPercentCoords(pos, seat, allPositions) {
 }
 
 function renderCallout(state, players) {
+  if (isTumbling) {
+    const roller = getPlayer(players, state.lastRoll?.seat ?? state.turnSeat ?? 0);
+    return `
+      <div class="snl-callout is-idle" role="status" aria-live="polite">
+        <span class="snl-callout-icon">🎲</span>
+        <span>${escapeHtml(roller.name)} is rolling…</span>
+      </div>
+    `;
+  }
   const lr = state.lastRoll;
   if (!lr) {
     return `
@@ -358,10 +379,10 @@ function renderCallout(state, players) {
     text = `⚡ ${name} rolled ${lr.dice} — overshot 100, stayed on ${lr.from}`;
   } else if (lr.climbed) {
     cls += ' is-ladder';
-    text = `🪜 Climbed ${lr.from + lr.dice} → ${lr.to}!`;
+    text = `🪜 ${name} climbed ${lr.mid} → ${lr.to}!`;
   } else if (lr.bitten) {
     cls += ' is-snake';
-    text = `🐍 Oops! Slid ${lr.mid} → ${lr.to}!`;
+    text = `🐍 Oops! ${name} slid ${lr.mid} → ${lr.to}!`;
   } else {
     cls += ` seat-${lr.seat}`;
     const fromLabel = lr.from === 0 ? 'Start' : lr.from;
@@ -369,7 +390,7 @@ function renderCallout(state, players) {
   }
 
   const bonusBadge = lr.bonusRoll
-    ? `<span class="snl-bonus-pill">🎲 Bonus roll!</span>`
+    ? `<span class="snl-bonus-pill">🎲 Rolled 6 — ${name} rolls again!</span>`
     : '';
 
   return `
@@ -510,7 +531,7 @@ function buildShell(state, ctx) {
           type="button"
           class="snl-roll-btn seat-${isMyTurn ? mySeat : (state.turnSeat ?? mySeat)}${isMyTurn ? ' is-ready' : ''}"
           data-action="roll"
-          ${!isMyTurn || pendingRollLock ? 'disabled' : ''}
+          ${!isMyTurn || pendingRollLock || animLock ? 'disabled' : ''}
         >
           ${rollBtnLabel}
         </button>
@@ -609,7 +630,7 @@ function render(state, ctx) {
       label = `Waiting for ${turnPlayer?.name || 'Partner'}…`;
     }
     btn.textContent = label;
-    btn.disabled = !isMyTurn || pendingRollLock;
+    btn.disabled = !isMyTurn || pendingRollLock || animLock;
     btn.className = `snl-roll-btn seat-${isMyTurn ? mySeat : (state.turnSeat ?? mySeat)}${isMyTurn ? ' is-ready' : ''}`;
   }
 
@@ -626,13 +647,8 @@ function render(state, ctx) {
 function playRollFeedback(state, lr, ctx) {
   if (!ctx || !lr) return;
   if (state.status === 'finished') {
-    if (state.winnerSeat === ctx.mySeat) {
-      ctx.audio?.win?.();
-      ctx.confetti?.(100);
-      ctx.haptics?.([28, 30, 42]);
-    } else {
-      ctx.audio?.lose?.();
-    }
+    // Hub owns the grand Victory Spotlight & win/lose audio
+    return;
   } else if (lr.climbed) {
     ctx.audio?.score?.();
     ctx.haptics?.([18, 28, 22]);
@@ -654,6 +670,7 @@ function runRollAnimation(state, ctx) {
   clearTimers();
   const lr = state.lastRoll;
   if (!lr) {
+    animLock = false;
     displayPositions = [...(state.positions || [0, 0])];
     displayedDice = state.diceValue;
     isTumbling = false;
@@ -661,7 +678,8 @@ function runRollAnimation(state, ctx) {
     return;
   }
 
-  // Start brief dice tumble while showing mid step if climbing/sliding
+  // Keep Roll button cleanly locked until dice + climb/slide finish so no rapid double-roll skips a turn!
+  animLock = true;
   isTumbling = true;
   let tick = 0;
   displayedDice = ((lr.dice + 2) % 6) + 1;
@@ -707,12 +725,21 @@ function runRollAnimation(state, ctx) {
         void pawn.offsetWidth;
         pawn.classList.add(lr.climbed ? 'is-climb' : 'is-slide');
       }
-    }, 520);
+    }, 500);
   }
+
+  const totalLockMs = (lr.climbed || lr.bitten) ? 900 : 480;
+  activeAnimUnlockTimeout = setTimeout(() => {
+    activeAnimUnlockTimeout = null;
+    animLock = false;
+    if (rootEl && currentState && currentCtx) {
+      render(currentState, currentCtx);
+    }
+  }, totalLockMs);
 }
 
 function onClick(e) {
-  if (!currentState || !currentCtx || pendingRollLock) return;
+  if (!currentState || !currentCtx || pendingRollLock || animLock) return;
   const btn = e.target.closest('button[data-action="roll"]');
   if (!btn || btn.disabled) return;
   if (currentState.status !== 'playing' || currentState.turnSeat !== currentCtx.mySeat) return;
@@ -728,7 +755,7 @@ function onClick(e) {
       if (rootEl && currentState && currentCtx) {
         const b = rootEl.querySelector('button[data-action="roll"]');
         if (b) {
-          b.disabled = currentState.status !== 'playing' || currentState.turnSeat !== currentCtx.mySeat;
+          b.disabled = animLock || currentState.status !== 'playing' || currentState.turnSeat !== currentCtx.mySeat;
         }
       }
     });
@@ -739,10 +766,11 @@ export default {
     clearTimers();
     rootEl = container;
     pendingRollLock = false;
+    animLock = false;
     isTumbling = false;
     displayPositions = [...(state?.positions || [0, 0])];
     displayedDice = state?.diceValue ?? null;
-    lastAnimatedHistoryLen = state?.history?.length || 0;
+    lastAnimatedRollKey = getRollKey(state);
     rootEl.addEventListener('click', onClick);
     rootEl.innerHTML = buildShell(state, ctx);
     currentState = state;
@@ -751,30 +779,34 @@ export default {
 
   update(state, event, ctx) {
     if (!state) return;
-    const prevLen = lastAnimatedHistoryLen;
-    const nextLen = state.history?.length || 0;
 
     // Rematch / fresh round reset
     if (state.lastRoll === null && currentState?.lastRoll !== null) {
       clearTimers();
       isTumbling = false;
+      animLock = false;
       pendingRollLock = false;
       displayPositions = [...(state.positions || [0, 0])];
       displayedDice = null;
-      lastAnimatedHistoryLen = 0;
+      lastAnimatedRollKey = '';
       render(state, ctx);
       return;
     }
 
-    const isNewRoll = (event && event.type === 'roll') || (state.lastRoll && nextLen > prevLen);
-    lastAnimatedHistoryLen = nextLen;
+    const rollKey = getRollKey(state);
+    const isNewRoll = Boolean(rollKey && rollKey !== lastAnimatedRollKey);
 
     if (isNewRoll) {
+      lastAnimatedRollKey = rollKey;
       runRollAnimation(state, ctx);
-    } else {
+    } else if (!animLock) {
       displayPositions = [...(state.positions || [0, 0])];
       displayedDice = state.diceValue ?? null;
       render(state, ctx);
+    } else {
+      // Keep latest state synced without interrupting active tumble/slide animation
+      currentState = state;
+      currentCtx = ctx;
     }
   },
 
@@ -787,9 +819,10 @@ export default {
     currentCtx = null;
     currentState = null;
     pendingRollLock = false;
+    animLock = false;
     isTumbling = false;
     displayPositions = [0, 0];
     displayedDice = null;
-    lastAnimatedHistoryLen = 0;
+    lastAnimatedRollKey = '';
   },
 };

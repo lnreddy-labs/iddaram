@@ -8,9 +8,13 @@ function attachSocketHandlers(io, rooms, store) {
       if (!player.socketId) continue;
       const target = io.sockets.sockets.get(player.socketId);
       if (!target) continue;
-      target.emit('room:state', rooms.serializeForPlayer(room, player.seat));
+      const serialized = rooms.serializeForPlayer(room, player.seat);
       if (extraEvent) {
-        target.emit(extraEvent, extraPayload);
+        // Atomic single emit: carries serialized state inside the event payload
+        // so clients NEVER run a double update() (first with event=null, then event).
+        target.emit(extraEvent, { ...(extraPayload || {}), state: serialized });
+      } else {
+        target.emit('room:state', serialized);
       }
     }
   }

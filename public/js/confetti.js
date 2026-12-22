@@ -1,8 +1,32 @@
-/* Lightweight canvas confetti celebration */
+/* Celebratory multi-cannon canvas confetti */
 
-const COLORS = ['#E05A47', '#2A7B76', '#D99B26', '#7A5BA8', '#F6C96E', '#4E8B63', '#F48FB1'];
+const COLORS = ['#E05A47', '#2A7B76', '#D99B26', '#7A5BA8', '#F6C96E', '#4E8B63', '#F48FB1', '#4FC3F7'];
 
-export function launchConfetti(count = 110) {
+let activePieces = [];
+let animId = null;
+let frameCount = 0;
+
+function spawnBurst(originX, originY, count, spreadVx, baseVy) {
+  for (let i = 0; i < count; i += 1) {
+    const angle = (Math.random() - 0.5) * spreadVx;
+    const speed = 5 + Math.random() * 11;
+    activePieces.push({
+      x: originX + (Math.random() - 0.5) * 40,
+      y: originY + (Math.random() - 0.5) * 20,
+      vx: Math.sin(angle) * speed,
+      vy: baseVy - Math.random() * 7,
+      size: 6 + Math.random() * 8,
+      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.25,
+      wobble: Math.random() * Math.PI * 2,
+      alpha: 1,
+      shape: i % 5 === 0 ? 'circle' : 'rect',
+    });
+  }
+}
+
+export function launchConfetti(count = 120, { grand = false } = {}) {
   const canvas = document.getElementById('confetti-canvas');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
@@ -11,34 +35,33 @@ export function launchConfetti(count = 110) {
   const w = (canvas.width = window.innerWidth);
   const h = (canvas.height = window.innerHeight);
 
-  const pieces = Array.from({ length: count }, () => ({
-    x: w * (0.2 + Math.random() * 0.6),
-    y: h * (0.1 + Math.random() * 0.2),
-    vx: (Math.random() - 0.5) * 10,
-    vy: -Math.random() * 9 - 3,
-    size: 5 + Math.random() * 7,
-    color: COLORS[Math.floor(Math.random() * COLORS.length)],
-    rot: Math.random() * Math.PI * 2,
-    vrot: (Math.random() - 0.5) * 0.22,
-    alpha: 1,
-    shape: Math.random() > 0.35 ? 'rect' : 'circle',
-  }));
+  if (grand) {
+    spawnBurst(w * 0.18, h * 0.62, Math.round(count * 0.45), 1.0, -10);
+    spawnBurst(w * 0.82, h * 0.62, Math.round(count * 0.45), 1.0, -10);
+    setTimeout(() => {
+      if (canvas) spawnBurst(w * 0.5, h * 0.28, Math.round(count * 0.6), 2.4, -7);
+    }, 320);
+  } else {
+    spawnBurst(w * 0.5, h * 0.22, count, 2.2, -5);
+  }
 
-  let frame = 0;
+  frameCount = 0;
+  if (animId) return;
+
   function tick() {
-    frame += 1;
+    frameCount += 1;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    let alive = 0;
 
-    for (const p of pieces) {
-      p.x += p.vx;
+    const next = [];
+    for (const p of activePieces) {
+      p.wobble += 0.12;
+      p.x += p.vx + Math.sin(p.wobble) * 0.8;
       p.y += p.vy;
       p.vy += 0.24;
-      p.vx *= 0.99;
+      p.vx *= 0.992;
       p.rot += p.vrot;
-      if (frame > 75) p.alpha -= 0.018;
-      if (p.alpha <= 0 || p.y > canvas.height + 40) continue;
-      alive += 1;
+      if (frameCount > 95) p.alpha -= 0.015;
+      if (p.alpha <= 0 || p.y > canvas.height + 50) continue;
 
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.alpha);
@@ -53,14 +76,18 @@ export function launchConfetti(count = 110) {
         ctx.fill();
       }
       ctx.restore();
+      next.push(p);
     }
 
-    if (alive > 0 && frame < 200) {
-      requestAnimationFrame(tick);
+    activePieces = next;
+    if (activePieces.length > 0 && frameCount < 280) {
+      animId = requestAnimationFrame(tick);
     } else {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      activePieces = [];
+      animId = null;
     }
   }
 
-  requestAnimationFrame(tick);
+  animId = requestAnimationFrame(tick);
 }
