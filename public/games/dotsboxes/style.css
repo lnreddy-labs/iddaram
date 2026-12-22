@@ -1,0 +1,450 @@
+.db-wrap {
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.db-wrap.is-sending {
+  cursor: progress;
+}
+
+/* HUD: live box-count score pills & turn pill */
+.db-hud {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.db-score-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.db-score-pill.p1 {
+  justify-content: flex-end;
+}
+
+.db-score-pill.p0.is-active {
+  border-color: var(--p0);
+  background: var(--p0-soft);
+  box-shadow: 0 0 0 4px var(--p0-ring);
+  transform: translateY(-1px);
+}
+
+.db-score-pill.p1.is-active {
+  border-color: var(--p1);
+  background: var(--p1-soft);
+  box-shadow: 0 0 0 4px var(--p1-ring);
+  transform: translateY(-1px);
+}
+
+.db-score-pill.p0.is-winner {
+  border-color: var(--p0);
+  background: var(--p0-soft);
+}
+
+.db-score-pill.p1.is-winner {
+  border-color: var(--p1);
+  background: var(--p1-soft);
+}
+
+.db-pill-avatar {
+  font-size: 1.05rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.db-pill-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-pill-score {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  line-height: 1;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.db-score-pill.p0 .db-pill-score {
+  color: var(--p0-dark);
+}
+
+.db-score-pill.p1 .db-pill-score {
+  color: var(--p1-dark);
+}
+
+[data-mode="dark"] .db-score-pill.p0 .db-pill-score {
+  color: var(--p0);
+}
+
+[data-mode="dark"] .db-score-pill.p1 .db-pill-score {
+  color: var(--p1);
+}
+
+.db-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+.db-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+}
+
+.db-status.is-p0 {
+  border-color: var(--p0-ring);
+  color: var(--p0-dark);
+}
+.db-status.is-p0 .db-status-dot {
+  background: var(--p0);
+  animation: dbDotPulse 1.5s ease-in-out infinite;
+}
+
+.db-status.is-p1 {
+  border-color: var(--p1-ring);
+  color: var(--p1-dark);
+}
+.db-status.is-p1 .db-status-dot {
+  background: var(--p1);
+  animation: dbDotPulse 1.5s ease-in-out infinite;
+}
+
+[data-mode="dark"] .db-status.is-p0,
+[data-mode="dark"] .db-status.is-p1 {
+  color: var(--ink);
+}
+
+@keyframes dbDotPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.3); opacity: 0.7; }
+}
+
+/* Bonus turn banner */
+.db-bonus-banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  border: 1.5px solid transparent;
+  box-shadow: var(--shadow-sm);
+}
+
+.db-bonus-banner.is-hidden {
+  display: none;
+}
+
+.db-bonus-banner.p0 {
+  background: var(--p0-soft);
+  border-color: var(--p0);
+  color: var(--p0-dark);
+}
+
+.db-bonus-banner.p1 {
+  background: var(--p1-soft);
+  border-color: var(--p1);
+  color: var(--p1-dark);
+}
+
+[data-mode="dark"] .db-bonus-banner.p0,
+[data-mode="dark"] .db-bonus-banner.p1 {
+  color: var(--ink);
+}
+
+.db-bonus-banner.is-pop {
+  animation: dbBonusPop 0.36s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+@keyframes dbBonusPop {
+  0% { transform: scale(0.84) translateY(4px); opacity: 0; }
+  65% { transform: scale(1.05) translateY(-1px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+/* Board card */
+.db-board-card {
+  width: 100%;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.db-board-host {
+  width: 100%;
+  max-width: 500px;
+  aspect-ratio: 1 / 1;
+}
+
+.db-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+  touch-action: manipulation;
+}
+
+.db-grid-bg {
+  fill: var(--surface-soft);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+/* Subtle undrawn guides */
+.db-guide-line {
+  stroke: var(--border-strong);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 4 7;
+  opacity: 0.72;
+}
+
+[data-mode="dark"] .db-guide-line {
+  opacity: 0.55;
+}
+
+/* Completed boxes */
+.db-box-fill {
+  transition: fill 0.25s ease, opacity 0.25s ease;
+}
+
+.db-box.p0 .db-box-fill {
+  fill: var(--p0-soft);
+  stroke: var(--p0-ring);
+  stroke-width: 1.5;
+}
+
+.db-box.p1 .db-box-fill {
+  fill: var(--p1-soft);
+  stroke: var(--p1-ring);
+  stroke-width: 1.5;
+}
+
+.db-box-mark {
+  font-family: var(--font-display);
+  font-weight: 800;
+  pointer-events: none;
+  user-select: none;
+}
+
+.db-box.p0 .db-box-mark {
+  fill: var(--p0-dark);
+}
+
+.db-box.p1 .db-box-mark {
+  fill: var(--p1-dark);
+}
+
+[data-mode="dark"] .db-box.p0 .db-box-mark,
+[data-mode="dark"] .db-box.p1 .db-box-mark {
+  fill: var(--ink);
+}
+
+.db-box.is-new {
+  animation: dbBoxClaim 0.38s cubic-bezier(0.2, 1.35, 0.35, 1) both;
+}
+
+@keyframes dbBoxClaim {
+  0% { transform: scale(0.55); opacity: 0; }
+  65% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Drawn ink lines */
+.db-line {
+  stroke-width: 9;
+  stroke-linecap: round;
+  transition: stroke 0.2s ease;
+}
+
+.db-line.p0 { stroke: var(--p0); }
+.db-line.p1 { stroke: var(--p1); }
+
+.db-line-pulse {
+  stroke-width: 18;
+  stroke-linecap: round;
+  opacity: 0.34;
+  animation: dbLinePulse 1.5s ease-in-out infinite;
+}
+
+.db-line-pulse.p0 { stroke: var(--p0); }
+.db-line-pulse.p1 { stroke: var(--p1); }
+
+@keyframes dbLinePulse {
+  0%, 100% { opacity: 0.2; stroke-width: 15; }
+  50% { opacity: 0.5; stroke-width: 22; }
+}
+
+/* Generous invisible tap targets + crisp hover preview */
+.db-edge-target {
+  cursor: pointer;
+  outline: none;
+}
+
+.db-edge-hit {
+  stroke: transparent;
+  stroke-width: 34;
+  stroke-linecap: round;
+  fill: none;
+}
+
+.db-edge-preview {
+  stroke-width: 8;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity 0.14s ease, stroke-width 0.14s ease;
+  pointer-events: none;
+}
+
+.db-svg.turn-p0 .db-edge-preview {
+  stroke: var(--p0);
+}
+
+.db-svg.turn-p1 .db-edge-preview {
+  stroke: var(--p1);
+}
+
+@media (hover: hover) {
+  .db-edge-target:hover .db-edge-preview {
+    opacity: 0.52;
+  }
+}
+
+.db-edge-target:focus-visible .db-edge-preview {
+  opacity: 0.72;
+  stroke-width: 10;
+}
+
+.db-edge-target:active .db-edge-preview {
+  opacity: 0.85;
+  stroke-width: 10;
+}
+
+/* Dots */
+.db-dot {
+  fill: var(--ink);
+  pointer-events: none;
+  transition: r 0.18s ease, fill 0.18s ease;
+}
+
+.db-dot.is-last.p0 {
+  fill: var(--p0-dark);
+}
+
+.db-dot.is-last.p1 {
+  fill: var(--p1-dark);
+}
+
+[data-mode="dark"] .db-dot.is-last.p0 {
+  fill: var(--p0);
+}
+
+[data-mode="dark"] .db-dot.is-last.p1 {
+  fill: var(--p1);
+}
+
+/* Footer progress */
+.db-footer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-progress-wrap {
+  width: 100%;
+  max-width: 360px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+}
+
+.db-progress-p0 {
+  height: 100%;
+  background: var(--p0);
+  transition: width 0.3s ease;
+}
+
+.db-progress-p1 {
+  height: 100%;
+  background: var(--p1);
+  transition: width 0.3s ease;
+}
+
+.db-progress-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+@media (max-width: 520px) {
+  .db-hud {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .db-status {
+    grid-column: 1 / -1;
+    order: -1;
+    justify-self: center;
+  }
+
+  .db-score-pill {
+    padding: 7px 10px;
+    gap: 6px;
+  }
+
+  .db-pill-name {
+    font-size: 0.78rem;
+  }
+
+  .db-board-card {
+    padding: 8px;
+  }
+}

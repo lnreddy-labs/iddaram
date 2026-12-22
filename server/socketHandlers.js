@@ -1,0 +1,273 @@
+'use strict';
+
+const REACTION_WHITELIST = ['❤️', '😂', '🔥', '👏', '🎉', '🥺', '😜', '😮', '🏆', '☕', 'Your turn!', 'Nice move!', 'Ooh close!', 'Rematch!'];
+
+function attachSocketHandlers(io, rooms, store) {
+  function emitRoomState(room, extraEvent, extraPayload) {
+    for (const player of room.players) {
+      if (!player.socketId) continue;
+      const target = io.sockets.sockets.get(player.socketId);
+      if (!target) continue;
+      target.emit('room:state', rooms.serializeForPlayer(room, player.seat));
+      if (extraEvent) {
+        target.emit(extraEvent, extraPayload);
+      }
+    }
+  }
+
+  async function persistFinish(room, result) {
+    if (!store || !room.currentGame) return;
+    try {
+      await store.recordMatch({
+        coupleKey: room.coupleKey || room.code,
+        roomCode: room.code,
+        gameId: room.currentGame.id,
+        p0Name: room.players[0]?.name || 'Player 1',
+        p1Name: room.players[1]?.name || 'Player 2',
+        winnerSeat: result.winnerSeat,
+        isTie: result.isTie,
+        summary: result.summary,
+        settings: room.gameSettings,
+        durationSec: result.durationSec,
+      });
+    } catch (err) {
+      console.warn('[store] Failed to record match:', err.message);
+    }
+  }
+
+  // Poll turn timers every second
+  const timerInterval = setInterval(() => {
+    const expired = rooms.checkTimeouts();
+    for (const item of expired) {
+      if (item.finished && item.result) {
+        persistFinish(item.room, item.result);
+      }
+      emitRoomState(item.room, 'game:event', {
+        gameId: item.room.currentGame?.id,
+        event: item.event,
+        finished: item.finished,
+        result: item.result,
+      });
+    }
+  }, 1000);
+  if (timerInterval.unref) timerInterval.unref();
+
+  io.on('connection', (socket) => {
+    socket.on('room:create', (payload = {}, cb) => {
+      try {
+        const { room, player } = rooms.createRoom({
+          hostName: payload.name,
+          hostAvatar: payload.avatar,
+          coupleKey: payload.coupleKey,
+          preferredGameId: payload.gameId,
+          socketId: socket.id,
+        });
+        socket.join(room.code);
+        if (typeof cb === 'function') {
+          cb({ ok: true, token: player.token, state: rooms.serializeForPlayer(room, player.seat) });
+        }
+      } catch (err) {
+        if (typeof cb === 'function') cb({ ok: false, error: 'Could not create room.' });
+      }
+    });
+
+    socket.on('room:join', (payload = {}, cb) => {
+      try {
+        const result = rooms.joinRoom({
+          code: payload.code,
+          name: payload.name,
+          avatar: payload.avatar,
+          token: payload.token,
+          socketId: socket.id,
+        });
+        if (result.error) {
+          if (typeof cb === 'function') cb({ ok: false, error: result.error });
+          return;
+        }
+        const { room, player, reconnected, joinedNow } = result;
+        socket.join(room.code);
+        if (typeof cb === 'function') {
+          cb({ ok: true, token: player.token, reconnected, state: rooms.serializeForPlayer(room, player.seat) });
+        }
+        emitRoomState(
+          room,
+          joinedNow ? 'player:joined' : reconnected ? 'player:reconnected' : null,
+          { seat: player.seat, name: player.name, avatar: player.avatar }
+        );
+      } catch (err) {
+        if (typeof cb === 'function') cb({ ok: false, error: 'Could not join room.' });
+      }
+    });
+
+    socket.on('room:profile', (payload = {}, cb) => {
+      const res = rooms.updateProfile(payload.code, payload.token, payload);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room);
+      cb?.({ ok: true });
+    });
+
+    socket.on('room:options', (payload = {}, cb) => {
+      const res = rooms.updateHubOptions(payload.code, payload.token, payload);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room);
+      cb?.({ ok: true });
+    });
+
+    socket.on('game:select', (payload = {}, cb) => {
+      const res = rooms.selectGame(payload.code, payload.token, payload.gameId, payload.settings);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room, 'hub:gameSelected', { gameId: payload.gameId });
+      cb?.({ ok: true });
+    });
+
+    socket.on('game:settings', (payload = {}, cb) => {
+      const res = rooms.updateGameSettings(payload.code, payload.token, payload.gameId, payload.settings);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room);
+      cb?.({ ok: true });
+    });
+
+    socket.on('game:start', (payload = {}, cb) => {
+      const res = rooms.startGame(payload.code, payload.token, payload.gameId, payload.settings);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room, 'game:started', {
+        gameId: res.gameId,
+        roundNumber: res.roundNumber,
+        starterSeat: res.starterSeat,
+      });
+      cb?.({ ok: true });
+    });
+
+    socket.on('game:action', (payload = {}, cb) => {
+      const res = rooms.handleGameAction(payload.code, payload.token, payload.action, payload.payload);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      if (res.finished && res.result) {
+        persistFinish(res.room, res.result);
+      }
+      emitRoomState(res.room, 'game:event', {
+        gameId: res.gameId,
+        event: res.event,
+        finished: res.finished,
+        result: res.result,
+      });
+      cb?.({ ok: true });
+    });
+
+    socket.on('game:rematch', (payload = {}, cb) => {
+      const res = rooms.requestRematch(payload.code, payload.token);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(
+        res.room,
+        res.restarted ? 'game:started' : null,
+        res.restarted ? { gameId: res.gameId, roundNumber: res.roundNumber, starterSeat: res.starterSeat } : null
+      );
+      cb?.({ ok: true, restarted: res.restarted });
+    });
+
+    socket.on('game:lobby', (payload = {}, cb) => {
+      const res = rooms.returnToLobby(payload.code, payload.token);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room, 'hub:returnedToLobby', {});
+      cb?.({ ok: true });
+    });
+
+    socket.on('game:undoRequest', (payload = {}, cb) => {
+      const res = rooms.requestUndo(payload.code, payload.token);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room, 'game:undoRequested', { fromSeat: res.fromSeat });
+      cb?.({ ok: true });
+    });
+
+    socket.on('game:undoRespond', (payload = {}, cb) => {
+      const res = rooms.respondUndo(payload.code, payload.token, payload.accept);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room, 'game:undoResolved', { accepted: res.accepted });
+      cb?.({ ok: true, accepted: res.accepted });
+    });
+
+    socket.on('playlist:start', (payload = {}, cb) => {
+      const res = rooms.startPlaylist(payload.code, payload.token, payload.gameIds);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room, 'game:started', {
+        gameId: res.gameId,
+        roundNumber: res.roundNumber,
+        starterSeat: res.starterSeat,
+      });
+      cb?.({ ok: true });
+    });
+
+    socket.on('playlist:next', (payload = {}, cb) => {
+      const res = rooms.nextPlaylistGame(payload.code, payload.token);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(
+        res.room,
+        res.ended ? 'hub:returnedToLobby' : 'game:started',
+        res.ended ? {} : { gameId: res.gameId, roundNumber: res.roundNumber, starterSeat: res.starterSeat }
+      );
+      cb?.({ ok: true, ended: Boolean(res.ended) });
+    });
+
+    socket.on('playlist:end', (payload = {}, cb) => {
+      const res = rooms.endPlaylist(payload.code, payload.token);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room);
+      cb?.({ ok: true });
+    });
+
+    socket.on('hub:wheelSpin', (payload = {}, cb) => {
+      const ref = rooms.findBySocket(socket.id);
+      if (!ref || ref.room.code !== String(payload.code || '').toUpperCase()) {
+        return cb?.({ ok: false, error: 'Not in room.' });
+      }
+      const candidates = (Array.isArray(payload.candidates) ? payload.candidates : []).slice(0, 20);
+      if (candidates.length === 0) return cb?.({ ok: false, error: 'No games to spin.' });
+      const chosenIndex = Math.floor(Math.random() * candidates.length);
+      const chosenGameId = candidates[chosenIndex];
+      io.to(ref.room.code).emit('hub:wheelResult', {
+        chosenGameId,
+        chosenIndex,
+        candidates,
+        byName: ref.player.name,
+        bySeat: ref.player.seat,
+      });
+      cb?.({ ok: true, chosenGameId, chosenIndex });
+    });
+
+    socket.on('hub:reaction', (payload = {}, cb) => {
+      const ref = rooms.findBySocket(socket.id);
+      if (!ref || ref.room.code !== String(payload.code || '').toUpperCase()) {
+        return cb?.({ ok: false });
+      }
+      const item = String(payload.item || '');
+      if (!REACTION_WHITELIST.includes(item)) return cb?.({ ok: false });
+      io.to(ref.room.code).emit('hub:reaction', {
+        item,
+        seat: ref.player.seat,
+        name: ref.player.name,
+        ts: Date.now(),
+      });
+      cb?.({ ok: true });
+    });
+
+    socket.on('hub:chat', (payload = {}, cb) => {
+      const res = rooms.addChatMessage(payload.code, payload.token, payload.text);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      io.to(res.room.code).emit('hub:chat', { message: res.message });
+      cb?.({ ok: true });
+    });
+
+    socket.on('disconnect', () => {
+      const info = rooms.disconnectSocket(socket.id);
+      if (info) {
+        emitRoomState(info.room, 'player:disconnected', {
+          seat: info.player.seat,
+          name: info.player.name,
+        });
+      }
+    });
+  });
+
+  return { emitRoomState, timerInterval };
+}
+
+module.exports = { attachSocketHandlers, REACTION_WHITELIST };

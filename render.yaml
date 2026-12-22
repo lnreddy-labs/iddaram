@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: iddaram
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Optional: paste a free-tier Neon or Supabase Postgres connection string
+      # to persist match history & lifetime H2H stats across restarts/devices.
+      - key: DATABASE_URL
+        sync: false

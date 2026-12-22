@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en" data-palette="coral-teal" data-mode="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Iddaram — Two-Player Couple Games Hub</title>
+  <meta name="description" content="One cozy room for two players to play Bingo, Connect Four, Battleship, Word Duel, Dots & Boxes, SOS, Tic-Tac-Toe, and more online." />
+  <meta name="theme-color" content="#E05A47" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23E05A47'/%3E%3Ccircle cx='24' cy='32' r='10' fill='%23FAF7F2'/%3E%3Ccircle cx='40' cy='32' r='10' fill='%23F6C96E'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/hub.css" />
+</head>
+<body>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+  <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <button type="button" class="brand" id="brand-btn" aria-label="Iddaram Home">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-mark-dots"><i></i><i></i></span>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Iddaram</span>
+          <span class="brand-sub">ఇద్దరం · for two</span>
+        </span>
+      </button>
+
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn room-pill hidden" id="header-room-pill" title="Copy invite link">
+          <span class="room-pill-label">ROOM</span>
+          <strong id="header-room-code">------</strong>
+        </button>
+
+        <button type="button" class="icon-btn" id="history-btn" title="Stats & History" aria-label="Stats and History">📊</button>
+        <button type="button" class="icon-btn" id="theme-btn" title="Themes & Settings" aria-label="Themes and Settings">🎨</button>
+        <button type="button" class="icon-btn" id="sound-toggle-btn" title="Mute / Unmute" aria-label="Toggle sound">🔊</button>
+        <button type="button" class="icon-btn hidden" id="leave-room-btn" title="Leave room" aria-label="Leave room">🚪</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- HOME / JOIN VIEW -->
+      <section id="view-home" class="view">
+        <div class="hero">
+          <div class="eyebrow">Real-time Two-Player Games Hub</div>
+          <h1>One cozy room.<br /><em>All</em> your favorite games.</h1>
+          <p class="hero-sub">
+            Share one link with your partner and play Bingo, Connect Four, Battleship, Word Duel, Dots &amp; Boxes, SOS, and more — together, from anywhere.
+          </p>
+        </div>
+
+        <div class="home-grid">
+          <div class="card">
+            <span class="card-badge badge-p0">Host a Night</span>
+            <h2>Create a Room</h2>
+            <p class="card-desc">Start one room and hop between games all evening.</p>
+            <form id="create-form">
+              <div class="field">
+                <label for="create-name">Your name</label>
+                <input id="create-name" class="input" type="text" maxlength="20" placeholder="e.g. Hari" required />
+              </div>
+              <div class="field">
+                <label>Pick an avatar</label>
+                <div class="avatar-strip" id="create-avatars"></div>
+              </div>
+              <div class="field">
+                <label for="create-couple-key">Couple Key <span>optional · syncs H2H stats</span></label>
+                <input id="create-couple-key" class="input" type="text" maxlength="32" placeholder="e.g. hari-priya" />
+              </div>
+              <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Create Room →</button>
+              <div id="create-error" class="form-error hidden"></div>
+            </form>
+          </div>
+
+          <div class="card">
+            <span class="card-badge badge-p1">Join Partner</span>
+            <h2>Enter a Room</h2>
+            <p class="card-desc">Have a 6-character code or invite link?</p>
+            <form id="join-form">
+              <div class="field">
+                <label for="join-code">Room code</label>
+                <input id="join-code" class="input input-code" type="text" maxlength="6" placeholder="ABC123" autocomplete="off" required />
+              </div>
+              <div class="field">
+                <label for="join-name">Your name</label>
+                <input id="join-name" class="input" type="text" maxlength="20" placeholder="e.g. Priya" required />
+              </div>
+              <div class="field">
+                <label>Pick an avatar</label>
+                <div class="avatar-strip" id="join-avatars"></div>
+              </div>
+              <button type="submit" class="btn btn-secondary btn-lg" style="width:100%;">Join Room →</button>
+              <div id="join-error" class="form-error hidden"></div>
+            </form>
+          </div>
+        </div>
+
+        <div class="preview-shelf">
+          <div class="preview-shelf-head">
+            <h3>Wave 1 Game Shelf</h3>
+            <span id="preview-count">Loading…</span>
+          </div>
+          <div id="preview-games-grid" class="games-grid"></div>
+        </div>
+      </section>
+
+      <!-- ROOM HUB / LOBBY VIEW -->
+      <section id="view-lobby" class="view hidden">
+        <div id="scoreboard-slot"></div>
+
+        <div id="waiting-banner" class="waiting-banner hidden">
+          <div>
+            <strong>Waiting for your partner to join…</strong>
+            <span>Share room code <strong id="waiting-code">------</strong> or send the invite link!</span>
+          </div>
+          <div class="waiting-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="copy-invite-btn">Copy Invite Link</button>
+            <button type="button" class="btn btn-soft btn-sm" id="share-invite-btn">Share</button>
+          </div>
+        </div>
+
+        <div id="launch-panel" class="launch-panel hidden"></div>
+
+        <div class="shelf-toolbar">
+          <div id="filter-pills" class="filter-pills"></div>
+          <div class="shelf-actions">
+            <button type="button" class="btn btn-soft btn-sm" id="wheel-btn">🎡 Spin Wheel</button>
+            <button type="button" class="btn btn-soft btn-sm" id="playlist-btn">🏆 Game Night</button>
+          </div>
+        </div>
+
+        <div id="lobby-games-grid" class="games-grid"></div>
+      </section>
+
+      <!-- ACTIVE GAME VIEW -->
+      <section id="view-game" class="view hidden">
+        <div id="game-scoreboard-slot"></div>
+
+        <div id="playlist-banner" class="playlist-banner hidden">
+          <span id="playlist-text">🏆 Game Night · 1 of 3</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="playlist-end-btn">End Playlist</button>
+        </div>
+
+        <div class="game-toolbar">
+          <div class="game-toolbar-left">
+            <button type="button" class="btn btn-soft btn-sm" id="switch-game-btn">← Games</button>
+            <span class="game-toolbar-title" id="active-game-title">Game</span>
+            <span id="turn-timer-pill" class="timer-pill hidden">30s</span>
+          </div>
+          <div class="game-toolbar-right" style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-ghost btn-sm hidden" id="undo-btn">↩ Undo</button>
+          </div>
+        </div>
+
+        <div id="undo-banner" class="undo-banner hidden"></div>
+        <div id="result-banner" class="result-banner hidden"></div>
+        <div id="game-mount" class="game-mount"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating social dock (visible inside room) -->
+  <div id="social-dock" class="social-dock hidden">
+    <button type="button" class="react-btn" data-react="❤️" aria-label="Send heart">❤️</button>
+    <button type="button" class="react-btn" data-react="😂" aria-label="Send laugh">😂</button>
+    <button type="button" class="react-btn" data-react="🔥" aria-label="Send fire">🔥</button>
+    <button type="button" class="react-btn" data-react="👏" aria-label="Send clap">👏</button>
+    <button type="button" class="react-btn" data-react="🥺" aria-label="Send cute">🥺</button>
+    <span class="dock-divider"></span>
+    <button type="button" class="chat-toggle-btn" id="chat-toggle-btn">
+      💬 Chat
+      <span id="chat-unread" class="unread-badge hidden">0</span>
+    </button>
+  </div>
+
+  <!-- Collapsible Mini Chat -->
+  <aside id="chat-drawer" class="chat-drawer hidden" aria-label="Room chat">
+    <div class="chat-head">
+      <span>💬 Cozy Chat</span>
+      <button type="button" class="btn btn-ghost btn-sm" id="chat-close-btn">✕</button>
+    </div>
+    <div class="chat-quick">
+      <button type="button" data-nudge="Your turn!">Your turn!</button>
+      <button type="button" data-nudge="Nice move!">Nice move!</button>
+      <button type="button" data-nudge="Ooh close!">Ooh close!</button>
+      <button type="button" data-nudge="Rematch!">Rematch!</button>
+    </div>
+    <div id="chat-list" class="chat-list"></div>
+    <form id="chat-form" class="chat-form">
+      <input id="chat-input" class="input" type="text" maxlength="200" placeholder="Say something sweet…" />
+      <button type="submit" class="btn btn-primary btn-sm">Send</button>
+    </form>
+  </aside>
+
+  <!-- Modal: Themes & Room Settings -->
+  <div id="modal-theme" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Appearance & Room</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-theme">✕</button>
+      </div>
+      <div class="field">
+        <label>Mode</label>
+        <div class="seg-group">
+          <button type="button" class="seg-btn" data-set-mode="light">☀️ Warm Light</button>
+          <button type="button" class="seg-btn" data-set-mode="dark">🌙 Cozy Night</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Couple Palette</label>
+        <div class="swatch-grid">
+          <button type="button" class="swatch-btn" data-set-palette="coral-teal">
+            <span class="swatch-dots"><i style="background:#E05A47"></i><i style="background:#2A7B76"></i></span>
+            Coral &amp; Teal
+          </button>
+          <button type="button" class="swatch-btn" data-set-palette="rose-gold">
+            <span class="swatch-dots"><i style="background:#D14D72"></i><i style="background:#C88A1F"></i></span>
+            Rose &amp; Gold
+          </button>
+          <button type="button" class="swatch-btn" data-set-palette="lavender-sage">
+            <span class="swatch-dots"><i style="background:#7B5EA7"></i><i style="background:#3E8863"></i></span>
+            Lavender &amp; Sage
+          </button>
+          <button type="button" class="swatch-btn" data-set-palette="sunset-ocean">
+            <span class="swatch-dots"><i style="background:#E4713B"></i><i style="background:#2B6CB0"></i></span>
+            Sunset &amp; Ocean
+          </button>
+        </div>
+      </div>
+      <div class="field" id="room-timer-field">
+        <label>Optional Turn Timer</label>
+        <div class="seg-group" id="timer-options">
+          <button type="button" class="seg-btn" data-timer="0">Off (Chill)</button>
+          <button type="button" class="seg-btn" data-timer="15">15s</button>
+          <button type="button" class="seg-btn" data-timer="30">30s</button>
+          <button type="button" class="seg-btn" data-timer="60">60s</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Spin the Wheel -->
+  <div id="modal-wheel" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>🎡 Spin the Wheel</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-wheel">✕</button>
+      </div>
+      <div class="wheel-wrap">
+        <div class="wheel-stage">
+          <div class="wheel-pointer"></div>
+          <canvas id="wheel-canvas" width="280" height="280"></canvas>
+        </div>
+        <div id="wheel-result" style="font-weight:800;font-size:1.05rem;min-height:1.4em;"></div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-primary" id="wheel-spin-btn">Spin!</button>
+          <button type="button" class="btn btn-secondary hidden" id="wheel-play-btn">Play Pick →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Game Night Playlist -->
+  <div id="modal-playlist" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>🏆 Game Night Playlist</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-playlist">✕</button>
+      </div>
+      <p class="card-desc">Pick 2–7 games for a mini-tournament together.</p>
+      <div id="playlist-options" class="playlist-list"></div>
+      <button type="button" class="btn btn-primary" style="width:100%;" id="playlist-start-btn">Start Playlist</button>
+    </div>
+  </div>
+
+  <!-- Modal: Stats & History -->
+  <div id="modal-history" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>📊 Head-to-Head History</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-history">✕</button>
+      </div>
+      <p id="history-source-note" class="card-desc" style="margin-bottom:10px;"></p>
+      <div id="history-summary" class="stats-summary"></div>
+      <div id="history-list" style="max-height:240px;overflow-y:auto;margin-bottom:14px;"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-soft btn-sm" id="export-history-btn">Export JSON</button>
+        <label class="btn btn-soft btn-sm" style="cursor:pointer;">
+          Import JSON
+          <input type="file" id="import-history-input" accept="application/json" class="hidden" />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

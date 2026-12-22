@@ -1,0 +1,122 @@
+'use strict';
+
+const http = require('http');
+const path = require('path');
+const express = require('express');
+const { Server } = require('socket.io');
+const { GameRegistry } = require('./server/gameRegistry');
+const { HubRoomManager, normalizeRoomCode, DEFAULT_AVATARS } = require('./server/roomManager');
+const { HistoryStore } = require('./server/store');
+const { attachSocketHandlers } = require('./server/socketHandlers');
+
+function createIddaramServer(options = {}) {
+  const app = express();
+  const server = http.createServer(app);
+  const io = new Server(server, {
+    cors: { origin: false },
+  });
+
+  const registry = new GameRegistry(options.gamesDir);
+  const rooms = new HubRoomManager(registry);
+  const store = options.store || new HistoryStore({ inMemory: options.inMemory });
+  const publicDir = path.join(__dirname, 'public');
+
+  app.use(express.json({ limit: '64kb' }));
+  app.use(express.static(publicDir));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      app: 'iddaram',
+      games: registry.games.size,
+      activeRooms: rooms.rooms.size,
+      dbMode: store.mode,
+    });
+  });
+
+  app.get('/api/games', (_req, res) => {
+    res.json({
+      games: registry.listMeta(),
+      avatars: DEFAULT_AVATARS,
+    });
+  });
+
+  app.get('/api/rooms/:code', (req, res) => {
+    const code = normalizeRoomCode(req.params.code);
+    const room = rooms.getRoom(code);
+    if (!room) return res.status(404).json({ exists: false });
+    return res.json({
+      exists: true,
+      code: room.code,
+      status: room.status,
+      playerCount: room.players.length,
+      selectedGameId: room.selectedGameId,
+      hostName: room.players[0]?.name || null,
+      hostAvatar: room.players[0]?.avatar || '🦊',
+    });
+  });
+
+  app.get('/api/history', async (req, res) => {
+    try {
+      const coupleKey = String(req.query.coupleKey || '');
+      const stats = await store.getStats(coupleKey, Number(req.query.limit) || 25);
+      const profile = await store.getProfile(coupleKey);
+      res.json({ ok: true, stats, profile });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: 'Could not load history.' });
+    }
+  });
+
+  app.post('/api/profile', async (req, res) => {
+    try {
+      const { coupleKey, favorites, theme } = req.body || {};
+      const profile = await store.saveProfile(coupleKey, { favorites, theme });
+      res.json({ ok: true, profile });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: 'Could not save profile.' });
+    }
+  });
+
+  // SPA fallback for share links like /?room=ABC123&game=connect4
+  app.use((_req, res) => {
+    res.sendFile(path.join(publicDir, 'index.html'));
+  });
+
+  const { timerInterval } = attachSocketHandlers(io, rooms, store);
+
+  const cleanupTimer = setInterval(() => {
+    rooms.cleanupExpired();
+  }, 10 * 60 * 1000);
+  if (cleanupTimer.unref) cleanupTimer.unref();
+
+  return {
+    app,
+    server,
+    io,
+    registry,
+    rooms,
+    store,
+    async init() {
+      await store.init();
+      return store.mode;
+    },
+    async close() {
+      clearInterval(timerInterval);
+      clearInterval(cleanupTimer);
+      await store.close();
+      await new Promise((resolve) => io.close(() => resolve()));
+    },
+  };
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT) || 3000;
+  const instance = createIddaramServer();
+  instance.init().then((dbMode) => {
+    instance.server.listen(port, '0.0.0.0', () => {
+      console.log(`Iddaram hub listening on http://localhost:${port} (${instance.registry.games.size} games, db=${dbMode})`);
+    });
+  });
+}
+
+module.exports = { createIddaramServer };

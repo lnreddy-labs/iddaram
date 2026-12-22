@@ -1,0 +1,755 @@
+/* Tic-Tac-Toe & Ultimate Tic-Tac-Toe — Iddaram Plugin */
+
+.ttt-shell {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* HUD & Turn Strip */
+.ttt-hud {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.ttt-legend {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ttt-pill {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.05));
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.ttt-pill.p1 {
+  justify-content: flex-end;
+}
+
+.ttt-pill.is-active.p0 {
+  background: var(--p0-soft);
+  border-color: var(--p0);
+  box-shadow: 0 0 0 3px var(--p0-ring, rgba(224, 90, 71, 0.22));
+  transform: translateY(-1px);
+}
+
+.ttt-pill.is-active.p1 {
+  background: var(--p1-soft);
+  border-color: var(--p1);
+  box-shadow: 0 0 0 3px var(--p1-ring, rgba(42, 123, 118, 0.22));
+  transform: translateY(-1px);
+}
+
+.ttt-pill-mark {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: #FFFFFF;
+}
+
+.ttt-pill.p0 .ttt-pill-mark {
+  background: var(--p0);
+}
+
+.ttt-pill.p1 .ttt-pill-mark {
+  background: var(--p1);
+}
+
+.ttt-pill-avatar {
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.ttt-pill-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ttt-pill-name em {
+  font-style: normal;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-left: 3px;
+}
+
+.ttt-pill-count {
+  margin-left: auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+}
+
+.ttt-pill.p1 .ttt-pill-count {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.ttt-mode-chip {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.ttt-status-banner {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: var(--shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.04));
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.ttt-status-banner.is-mine {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
+.ttt-status-banner.is-win {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
+.ttt-status-banner.is-tie {
+  background: var(--surface-soft);
+  border-color: var(--border-strong, var(--border));
+  color: var(--ink);
+}
+
+/* Board Container */
+.ttt-board-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Classic 3x3 */
+.ttt-classic-board {
+  position: relative;
+  width: min(100%, 380px);
+  aspect-ratio: 1 / 1;
+  padding: 14px;
+  border-radius: var(--radius-lg, 22px);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-md, 0 10px 30px rgba(0, 0, 0, 0.07));
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.ttt-cell {
+  position: relative;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md, 16px);
+  background: var(--surface-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14%;
+  cursor: default;
+  transition: transform 0.14s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.ttt-cell.is-playable {
+  cursor: pointer;
+}
+
+.ttt-cell.is-playable:hover {
+  background: var(--surface);
+  border-color: var(--gold);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(217, 155, 38, 0.18);
+}
+
+.ttt-cell.is-playable:active {
+  transform: scale(0.95);
+}
+
+.ttt-cell.is-filled.p0 {
+  background: var(--p0-soft);
+  border-color: color-mix(in srgb, var(--p0) 32%, var(--border));
+}
+
+.ttt-cell.is-filled.p1 {
+  background: var(--p1-soft);
+  border-color: color-mix(in srgb, var(--p1) 32%, var(--border));
+}
+
+.ttt-cell.is-last.p0 {
+  box-shadow: inset 0 0 0 2px var(--p0);
+}
+
+.ttt-cell.is-last.p1 {
+  box-shadow: inset 0 0 0 2px var(--p1);
+}
+
+.ttt-cell.is-win.p0 {
+  background: color-mix(in srgb, var(--p0-soft) 92%, var(--p0));
+  border-color: var(--p0);
+}
+
+.ttt-cell.is-win.p1 {
+  background: color-mix(in srgb, var(--p1-soft) 92%, var(--p1));
+  border-color: var(--p1);
+}
+
+/* Hover Ghost */
+.ttt-ghost,
+.ttt-mini-ghost {
+  font-family: var(--font-display);
+  font-weight: 800;
+  opacity: 0;
+  transform: scale(0.75);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
+.ttt-ghost {
+  font-size: clamp(2rem, 9vw, 3.3rem);
+  color: var(--ink-muted);
+}
+
+.ttt-mini-ghost {
+  font-size: clamp(0.78rem, 3.2vw, 1.15rem);
+  color: var(--ink-muted);
+}
+
+.ttt-classic-board[data-my-seat="0"] .ttt-ghost,
+.ttt-ultimate-board[data-my-seat="0"] .ttt-mini-ghost {
+  color: var(--p0);
+}
+
+.ttt-classic-board[data-my-seat="1"] .ttt-ghost,
+.ttt-ultimate-board[data-my-seat="1"] .ttt-mini-ghost {
+  color: var(--p1);
+}
+
+.ttt-cell.is-playable:hover .ttt-ghost,
+.ttt-mini-cell.is-playable:hover .ttt-mini-ghost {
+  opacity: 0.28;
+  transform: scale(1);
+}
+
+/* Last Move Dot */
+.ttt-last-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
+}
+
+.ttt-last-dot.is-mini {
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  box-shadow: 0 0 0 1px var(--surface);
+}
+
+/* SVG X / O Marks */
+.ttt-mark {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.ttt-stroke {
+  fill: none;
+  stroke-width: 13;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ttt-cell.p0 .ttt-stroke,
+.ttt-mini-cell.p0 .ttt-stroke,
+.ttt-sub-overlay.p0 .ttt-stroke {
+  stroke: var(--p0);
+}
+
+.ttt-cell.p1 .ttt-stroke,
+.ttt-mini-cell.p1 .ttt-stroke,
+.ttt-sub-overlay.p1 .ttt-stroke {
+  stroke: var(--p1);
+}
+
+.ttt-mark.is-animate {
+  animation: ttt-pop 0.28s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.ttt-mark.is-animate .ttt-x-1 {
+  stroke-dasharray: 82;
+  stroke-dashoffset: 82;
+  animation: ttt-draw 0.18s ease-out forwards;
+}
+
+.ttt-mark.is-animate .ttt-x-2 {
+  stroke-dasharray: 82;
+  stroke-dashoffset: 82;
+  animation: ttt-draw 0.18s ease-out 0.08s forwards;
+}
+
+.ttt-mark.is-animate .ttt-o-ring {
+  stroke-dasharray: 190;
+  stroke-dashoffset: 190;
+  animation: ttt-draw 0.26s ease-out forwards;
+}
+
+/* Winning Line Overlay */
+.ttt-win-line {
+  position: absolute;
+  inset: 14px;
+  width: calc(100% - 28px);
+  height: calc(100% - 28px);
+  pointer-events: none;
+  z-index: 6;
+  overflow: visible;
+}
+
+.ttt-win-line.is-macro {
+  inset: 10px;
+  width: calc(100% - 20px);
+  height: calc(100% - 20px);
+  z-index: 12;
+}
+
+.ttt-win-glow {
+  fill: none;
+  stroke-width: 7.5;
+  stroke-linecap: round;
+  opacity: 0.42;
+}
+
+.ttt-win-core {
+  fill: none;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
+
+.ttt-win-line.is-macro .ttt-win-glow {
+  stroke-width: 6.5;
+}
+
+.ttt-win-line.is-macro .ttt-win-core {
+  stroke-width: 2.8;
+}
+
+.ttt-win-line.p0 .ttt-win-glow,
+.ttt-win-line.p0 .ttt-win-core {
+  stroke: var(--p0);
+}
+
+.ttt-win-line.p1 .ttt-win-glow,
+.ttt-win-line.p1 .ttt-win-core {
+  stroke: var(--p1);
+}
+
+.ttt-win-line.p0 {
+  filter: drop-shadow(0 0 8px var(--p0));
+}
+
+.ttt-win-line.p1 {
+  filter: drop-shadow(0 0 8px var(--p1));
+}
+
+.ttt-win-line.is-animate .ttt-win-glow,
+.ttt-win-line.is-animate .ttt-win-core {
+  stroke-dasharray: 150;
+  stroke-dashoffset: 150;
+  animation: ttt-draw 0.42s cubic-bezier(0.25, 0.9, 0.3, 1) 0.08s forwards;
+}
+
+/* Ultimate 9-Board */
+.ttt-ultimate-board {
+  position: relative;
+  width: min(100%, 540px);
+  aspect-ratio: 1 / 1;
+  padding: 10px;
+  border-radius: var(--radius-lg, 22px);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-md, 0 10px 30px rgba(0, 0, 0, 0.07));
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 9px;
+}
+
+.ttt-subboard {
+  position: relative;
+  border-radius: 13px;
+  padding: 6px;
+  background: var(--surface-soft);
+  border: 2px solid var(--border);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease, opacity 0.22s ease;
+  overflow: hidden;
+}
+
+.ttt-sub-index {
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  font-size: 0.56rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ttt-subboard.is-active-target {
+  background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface));
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 28%, transparent), 0 0 18px color-mix(in srgb, var(--gold) 30%, transparent);
+}
+
+.ttt-subboard.is-active-target.is-my-target {
+  animation: ttt-glow-pulse 2s ease-in-out infinite;
+}
+
+.ttt-subboard.is-active-target.is-free-target {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--gold) 26%, transparent), 0 0 12px color-mix(in srgb, var(--gold) 22%, transparent);
+}
+
+.ttt-subboard.is-muted {
+  opacity: 0.72;
+}
+
+.ttt-subboard.won-p0 {
+  border-color: color-mix(in srgb, var(--p0) 55%, var(--border));
+}
+
+.ttt-subboard.won-p1 {
+  border-color: color-mix(in srgb, var(--p1) 55%, var(--border));
+}
+
+.ttt-subboard.is-macro-win.won-p0 {
+  border-color: var(--p0);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--p0) 35%, transparent);
+}
+
+.ttt-subboard.is-macro-win.won-p1 {
+  border-color: var(--p1);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--p1) 35%, transparent);
+}
+
+.ttt-mini-grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 3px;
+}
+
+.ttt-mini-cell {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14%;
+  cursor: default;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.ttt-mini-cell.is-playable {
+  cursor: pointer;
+}
+
+.ttt-mini-cell.is-playable:hover {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  transform: scale(1.04);
+  z-index: 2;
+}
+
+.ttt-mini-cell.is-playable:active {
+  transform: scale(0.93);
+}
+
+.ttt-mini-cell.is-filled.p0 {
+  background: var(--p0-soft);
+  border-color: color-mix(in srgb, var(--p0) 28%, var(--border));
+}
+
+.ttt-mini-cell.is-filled.p1 {
+  background: var(--p1-soft);
+  border-color: color-mix(in srgb, var(--p1) 28%, var(--border));
+}
+
+.ttt-mini-cell.is-last.p0 {
+  box-shadow: inset 0 0 0 1.5px var(--p0);
+}
+
+.ttt-mini-cell.is-last.p1 {
+  box-shadow: inset 0 0 0 1.5px var(--p1);
+}
+
+.ttt-mini-cell.is-sub-win.p0 {
+  background: color-mix(in srgb, var(--p0-soft) 85%, var(--p0));
+}
+
+.ttt-mini-cell.is-sub-win.p1 {
+  background: color-mix(in srgb, var(--p1-soft) 85%, var(--p1));
+}
+
+.ttt-sub-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16%;
+  border-radius: 11px;
+  pointer-events: none;
+  z-index: 5;
+  backdrop-filter: blur(1.5px);
+}
+
+.ttt-sub-overlay.p0 {
+  background: color-mix(in srgb, var(--p0-soft) 72%, transparent);
+}
+
+.ttt-sub-overlay.p1 {
+  background: color-mix(in srgb, var(--p1-soft) 72%, transparent);
+}
+
+.ttt-sub-overlay.is-tie {
+  background: color-mix(in srgb, var(--surface-soft) 78%, transparent);
+}
+
+.ttt-overlay-mark {
+  opacity: 0.88;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.14));
+}
+
+.ttt-overlay-mark .ttt-stroke {
+  stroke-width: 15;
+}
+
+.ttt-tie-badge {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 6vw, 2.6rem);
+  font-weight: 800;
+  color: var(--ink-muted);
+  opacity: 0.7;
+}
+
+.ttt-sub-overlay.is-pop {
+  animation: ttt-overlay-pop 0.34s cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+.ttt-ult-hint {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+/* Animations */
+@keyframes ttt-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ttt-pop {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ttt-overlay-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ttt-glow-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 26%, transparent), 0 0 12px color-mix(in srgb, var(--gold) 26%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 44%, transparent), 0 0 22px color-mix(in srgb, var(--gold) 42%, transparent);
+  }
+}
+
+/* Responsive Mobile Tweaks */
+@media (max-width: 520px) {
+  .ttt-shell {
+    gap: 12px;
+  }
+
+  .ttt-legend {
+    gap: 5px;
+  }
+
+  .ttt-pill {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+
+  .ttt-pill-mark {
+    width: 21px;
+    height: 21px;
+    font-size: 0.78rem;
+  }
+
+  .ttt-pill-avatar {
+    display: none;
+  }
+
+  .ttt-pill-name {
+    font-size: 0.78rem;
+  }
+
+  .ttt-mode-chip {
+    display: none;
+  }
+
+  .ttt-status-banner {
+    font-size: 0.82rem;
+    padding: 7px 12px;
+  }
+
+  .ttt-classic-board {
+    padding: 10px;
+    gap: 8px;
+    border-radius: 18px;
+  }
+
+  .ttt-win-line {
+    inset: 10px;
+    width: calc(100% - 20px);
+    height: calc(100% - 20px);
+  }
+
+  .ttt-ultimate-board {
+    padding: 6px;
+    gap: 5px;
+    border-radius: 16px;
+  }
+
+  .ttt-win-line.is-macro {
+    inset: 6px;
+    width: calc(100% - 12px);
+    height: calc(100% - 12px);
+  }
+
+  .ttt-subboard {
+    padding: 3px;
+    border-radius: 9px;
+    border-width: 1.5px;
+  }
+
+  .ttt-sub-index {
+    display: none;
+  }
+
+  .ttt-mini-grid {
+    gap: 2px;
+  }
+
+  .ttt-mini-cell {
+    border-radius: 4px;
+    padding: 12%;
+  }
+
+  .ttt-sub-overlay {
+    border-radius: 7px;
+    padding: 12%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ttt-mark.is-animate,
+  .ttt-sub-overlay.is-pop,
+  .ttt-subboard.is-active-target.is-my-target {
+    animation: none;
+  }
+  .ttt-mark.is-animate .ttt-stroke,
+  .ttt-win-line.is-animate .ttt-win-glow,
+  .ttt-win-line.is-animate .ttt-win-core {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

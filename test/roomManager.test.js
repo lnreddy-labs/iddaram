@@ -1,0 +1,148 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { GameRegistry } = require('../server/gameRegistry');
+const { HubRoomManager } = require('../server/roomManager');
+const { HistoryStore } = require('../server/store');
+
+function createMockPlugin(id = 'mock') {
+  return {
+    id,
+    meta: { id, name: 'Mock Game', category: ['Quick'], supportsUndo: true, order: 1 },
+    defaultSettings: { target: 2 },
+    validateSettings(raw) {
+      return { target: Number(raw?.target) || 2 };
+    },
+    initState({ starterSeat }) {
+      return { status: 'playing', turnSeat: starterSeat, score: [0, 0], winnerSeat: null, isTie: false };
+    },
+    handleAction({ state, seat, action, settings }) {
+      if (action !== 'score') return { error: 'Unknown action' };
+      if (state.turnSeat !== seat) return { error: 'Not your turn' };
+      const next = { ...state, score: [...state.score] };
+      next.score[seat] += 1;
+      if (next.score[seat] >= settings.target) {
+        next.status = 'finished';
+        next.turnSeat = null;
+        next.winnerSeat = seat;
+        return { state: next, finished: true, result: { winnerSeat: seat, isTie: false, summary: `Seat ${seat} won!` } };
+      }
+      next.turnSeat = seat === 0 ? 1 : 0;
+      return { state: next };
+    },
+    serializeForPlayer(state) {
+      return state;
+    },
+  };
+}
+
+test('HubRoomManager lifecycle: create, join, start, play, undo, rematch', () => {
+  const registry = new GameRegistry('/nonexistent');
+  registry.register(createMockPlugin('mock'));
+  const rooms = new HubRoomManager(registry);
+
+  const { room, player: p0 } = rooms.createRoom({ hostName: 'Hari', hostAvatar: '🦊', coupleKey: 'hari-priya', socketId: 's0' });
+  assert.equal(room.code.length, 6);
+  assert.equal(room.status, 'lobby');
+  assert.equal(room.coupleKey, 'hari-priya');
+
+  // Cannot start with 1 player
+  assert.ok(rooms.startGame(room.code, p0.token, 'mock').error);
+
+  const joinRes = rooms.joinRoom({ code: room.code, name: 'Priya', avatar: '🐰', socketId: 's1' });
+  assert.equal(joinRes.joinedNow, true);
+  const p1 = joinRes.player;
+
+  // Start game
+  const startRes = rooms.startGame(room.code, p0.token, 'mock', { target: 2 });
+  assert.equal(room.status, 'playing');
+  assert.equal(startRes.starterSeat, 0);
+
+  // Move by seat 0
+  let act = rooms.handleGameAction(room.code, p0.token, 'score');
+  assert.equal(act.finished, false);
+  assert.equal(room.currentGame.state.turnSeat, 1);
+
+  // Undo request + accept
+  const reqUndo = rooms.requestUndo(room.code, p0.token);
+  assert.equal(reqUndo.fromSeat, 0);
+  assert.ok(rooms.respondUndo(room.code, p0.token, true).error);
+  const respUndo = rooms.respondUndo(room.code, p1.token, true);
+  assert.equal(respUndo.accepted, true);
+  assert.equal(room.currentGame.state.turnSeat, 0);
+  assert.deepEqual(room.currentGame.state.score, [0, 0]);
+
+  // Play to finish
+  rooms.handleGameAction(room.code, p0.token, 'score'); // p0:1
+  rooms.handleGameAction(room.code, p1.token, 'score'); // p1:1
+  act = rooms.handleGameAction(room.code, p0.token, 'score'); // p0:2 wins
+  assert.equal(act.finished, true);
+  assert.equal(room.status, 'finished');
+  assert.deepEqual(room.score.wins, [1, 0]);
+  assert.equal(room.score.streakSeat, 0);
+  assert.equal(room.score.streakCount, 1);
+
+  // Rematch requires both
+  const r1 = rooms.requestRematch(room.code, p0.token);
+  assert.equal(r1.restarted, false);
+  const r2 = rooms.requestRematch(room.code, p1.token);
+  assert.equal(r2.restarted, true);
+  assert.equal(r2.starterSeat, 1); // swapped starter!
+  assert.equal(r2.roundNumber, 2);
+});
+
+test('HubRoomManager reconnects player by token', () => {
+  const registry = new GameRegistry('/nonexistent');
+  const rooms = new HubRoomManager(registry);
+  const { room, player } = rooms.createRoom({ hostName: 'A', socketId: 'old-sock' });
+  rooms.disconnectSocket('old-sock');
+  assert.equal(player.connected, false);
+
+  const recon = rooms.joinRoom({ code: room.code, token: player.token, socketId: 'new-sock' });
+  assert.equal(recon.reconnected, true);
+  assert.equal(player.connected, true);
+  assert.equal(player.socketId, 'new-sock');
+});
+
+test('HistoryStore memory fallback records and aggregates stats', async () => {
+  const store = new HistoryStore({ inMemory: true });
+  await store.init();
+  assert.equal(store.mode, 'memory');
+
+  await store.recordMatch({
+    coupleKey: 'us-two',
+    roomCode: 'ABC123',
+    gameId: 'connect4',
+    p0Name: 'Hari',
+    p1Name: 'Priya',
+    winnerSeat: 0,
+    isTie: false,
+    summary: 'Four in a row!',
+  });
+  await store.recordMatch({
+    coupleKey: 'us-two',
+    roomCode: 'ABC123',
+    gameId: 'connect4',
+    p0Name: 'Hari',
+    p1Name: 'Priya',
+    winnerSeat: 1,
+    isTie: false,
+  });
+  await store.recordMatch({
+    coupleKey: 'us-two',
+    roomCode: 'ABC123',
+    gameId: 'tictactoe',
+    p0Name: 'Hari',
+    p1Name: 'Priya',
+    winnerSeat: null,
+    isTie: true,
+  });
+
+  const stats = await store.getStats('us-two');
+  assert.equal(stats.total, 3);
+  assert.equal(stats.ties, 1);
+  assert.equal(stats.byPlayer.Hari, 1);
+  assert.equal(stats.byPlayer.Priya, 1);
+  assert.equal(stats.byGame.connect4.played, 2);
+});
