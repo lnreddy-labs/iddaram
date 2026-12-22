@@ -1,0 +1,793 @@
+/* Memory Match — Cozy 3D Card-Flipping Duel with Combo Streaks
+ * Full support for all 4 Iddaram Couple Palettes & Cozy Night dark mode.
+ */
+
+.mm-root {
+  --me: var(--p0);
+  --me-dark: var(--p0-dark);
+  --me-soft: var(--p0-soft);
+  --me-ring: var(--p0-ring);
+  --partner: var(--p1);
+  --partner-dark: var(--p1-dark);
+  --partner-soft: var(--p1-soft);
+  --partner-ring: var(--p1-ring);
+
+  --card-front-bg: #FFFDF9;
+  --card-back-bg: linear-gradient(145deg, var(--plum-soft) 0%, var(--surface-soft) 100%);
+  --card-back-dot: rgba(122, 91, 168, 0.16);
+  --card-back-crest: var(--plum);
+  --card-shadow: 0 4px 12px rgba(31, 36, 33, 0.08), 0 2px 0 rgba(31, 36, 33, 0.06);
+
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  animation: mmFadeUp 0.28s ease-out;
+}
+
+.mm-root.mm-me-1 {
+  --me: var(--p1);
+  --me-dark: var(--p1-dark);
+  --me-soft: var(--p1-soft);
+  --me-ring: var(--p1-ring);
+  --partner: var(--p0);
+  --partner-dark: var(--p0-dark);
+  --partner-soft: var(--p0-soft);
+  --partner-ring: var(--p0-ring);
+}
+
+[data-mode="dark"] .mm-root {
+  --card-front-bg: var(--surface-elevated);
+  --card-back-bg: linear-gradient(145deg, rgba(122, 91, 168, 0.26) 0%, var(--surface-soft) 100%);
+  --card-back-dot: rgba(196, 174, 232, 0.16);
+  --card-back-crest: #C9B4EE;
+  --card-shadow: 0 6px 16px rgba(0, 0, 0, 0.34), 0 2px 0 rgba(0, 0, 0, 0.42);
+}
+
+@keyframes mmFadeUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Status Banner */
+.mm-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 13px 18px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+}
+
+.mm-status-banner.is-my-turn {
+  border-color: var(--me);
+  background: linear-gradient(90deg, var(--me-soft) 0%, var(--surface) 58%);
+  box-shadow: 0 6px 20px var(--me-ring);
+}
+
+.mm-status-banner.is-partner-turn {
+  border-color: var(--partner-ring);
+  background: linear-gradient(90deg, var(--partner-soft) 0%, var(--surface) 58%);
+}
+
+.mm-status-banner.is-finished.is-win {
+  border-color: var(--gold);
+  background: linear-gradient(90deg, var(--gold-soft) 0%, var(--surface) 62%);
+}
+
+.mm-turn-area {
+  min-width: 0;
+}
+
+.mm-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+
+.mm-turn-badge {
+  display: inline-block;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: var(--surface-soft);
+  color: var(--ink);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.mm-status-banner.is-my-turn .mm-turn-badge {
+  background: var(--me);
+  color: #fff;
+}
+
+.mm-status-banner.is-partner-turn .mm-turn-badge {
+  background: var(--partner);
+  color: #fff;
+}
+
+.mm-status-banner.is-finished .mm-turn-badge {
+  background: var(--gold);
+  color: #fff;
+}
+
+.mm-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: var(--gold);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(217, 155, 38, 0.35);
+  animation: mmPopIn 0.32s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes mmPopIn {
+  0% { transform: scale(0.7); opacity: 0; }
+  70% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.mm-turn-instruction {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.mm-last-pair {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex-shrink: 0;
+}
+
+.mm-last-pair-cards {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mm-mini-card {
+  width: 34px;
+  height: 40px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 1.15rem;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.mm-mini-card.is-empty {
+  color: var(--ink-soft);
+  font-weight: 800;
+  font-size: 0.9rem;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.mm-mini-card.is-matched.is-p0 {
+  background: var(--p0-soft);
+  border-color: var(--p0);
+}
+
+.mm-mini-card.is-matched.is-p1 {
+  background: var(--p1-soft);
+  border-color: var(--p1);
+}
+
+.mm-mini-card.is-miss {
+  background: var(--surface-soft);
+  border-color: var(--border-strong);
+  opacity: 0.88;
+}
+
+.mm-last-pair-note {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  max-width: 165px;
+  line-height: 1.3;
+}
+
+/* Duo Scoreboard */
+.mm-scoreboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.mm-player-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 15px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease, transform 0.2s ease;
+}
+
+.mm-player-p0.is-active-turn {
+  border-color: var(--p0);
+  background: linear-gradient(135deg, var(--p0-soft) 0%, var(--surface) 64%);
+  box-shadow: 0 6px 18px var(--p0-ring);
+}
+
+.mm-player-p1.is-active-turn {
+  border-color: var(--p1);
+  background: linear-gradient(135deg, var(--p1-soft) 0%, var(--surface) 64%);
+  box-shadow: 0 6px 18px var(--p1-ring);
+}
+
+.mm-player-card.is-winner {
+  border-color: var(--gold);
+  box-shadow: 0 8px 22px rgba(217, 155, 38, 0.26);
+}
+
+.mm-player-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mm-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  flex-shrink: 0;
+}
+
+.mm-player-p0 .mm-avatar {
+  border-color: var(--p0-ring);
+  background: var(--p0-soft);
+}
+
+.mm-player-p1 .mm-avatar {
+  border-color: var(--p1-ring);
+  background: var(--p1-soft);
+}
+
+.mm-player-text {
+  min-width: 0;
+}
+
+.mm-player-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mm-player-name {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mm-you-tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.mm-player-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  flex-wrap: wrap;
+}
+
+.mm-streak-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: var(--gold-soft);
+  border: 1px solid rgba(217, 155, 38, 0.55);
+  color: var(--gold-dark);
+  animation: mmPopIn 0.3s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+[data-mode="dark"] .mm-streak-badge {
+  color: #F6C96E;
+}
+
+.mm-best-streak {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.mm-score-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.mm-score-val {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-player-p0 .mm-score-val {
+  color: var(--p0);
+}
+
+.mm-player-p1 .mm-score-val {
+  color: var(--p1);
+}
+
+.mm-score-lbl {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  margin-top: 2px;
+}
+
+.mm-center-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 14px;
+  min-width: 132px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.mm-pairs-pill {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mm-deck-meta {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.mm-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.mm-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--p0), var(--gold), var(--p1));
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 3D Card Board */
+.mm-board-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-md);
+}
+
+.mm-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--mm-cols, 4), minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 540px;
+  margin: 0 auto;
+}
+
+.mm-grid-4x5 {
+  max-width: 630px;
+  gap: 10px;
+}
+
+.mm-grid-6x6 {
+  max-width: 640px;
+  gap: 8px;
+}
+
+/* True 3D Flip Card */
+.mm-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1.08;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  perspective: 900px;
+  cursor: default;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+.mm-grid-6x6 .mm-card {
+  aspect-ratio: 1 / 1;
+}
+
+.mm-grid.is-my-turn .mm-card:not(.is-flipped):not(:disabled) {
+  cursor: pointer;
+}
+
+.mm-card-inner {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.mm-card.is-flipped .mm-card-inner {
+  transform: rotateY(180deg);
+}
+
+.mm-grid.is-my-turn .mm-card:not(.is-flipped):not(:disabled):hover .mm-card-inner {
+  transform: translateY(-3px) rotateY(8deg);
+}
+
+.mm-grid.is-my-turn .mm-card:not(.is-flipped):not(:disabled):active .mm-card-inner {
+  transform: scale(0.95);
+}
+
+.mm-card:focus-visible .mm-card-face {
+  box-shadow: 0 0 0 3px var(--me), 0 0 0 6px var(--me-ring);
+}
+
+.mm-card.is-sending .mm-card-inner {
+  transform: scale(0.94);
+  opacity: 0.85;
+}
+
+.mm-card-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 15px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.22s ease;
+}
+
+.mm-grid-6x6 .mm-card-face {
+  border-radius: 11px;
+}
+
+/* Face-Down Card Back */
+.mm-card-back {
+  background-image:
+    radial-gradient(var(--card-back-dot) 1.5px, transparent 1.5px),
+    var(--card-back-bg);
+  background-size: 12px 12px, 100% 100%;
+  border: 1.5px solid var(--border-strong);
+  box-shadow: var(--card-shadow);
+}
+
+.mm-card-back::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 10px;
+  border: 1px dashed var(--card-back-dot);
+  pointer-events: none;
+}
+
+.mm-grid-6x6 .mm-card-back::before {
+  inset: 4px;
+  border-radius: 7px;
+}
+
+.mm-card-crest {
+  font-size: clamp(1rem, 2.4vw, 1.35rem);
+  color: var(--card-back-crest);
+  opacity: 0.72;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.mm-grid-6x6 .mm-card-crest {
+  font-size: clamp(0.8rem, 1.8vw, 1.05rem);
+}
+
+.mm-grid.is-my-turn .mm-card:not(.is-flipped):not(:disabled):hover .mm-card-back {
+  border-color: var(--me);
+  box-shadow: 0 8px 18px var(--me-ring);
+}
+
+.mm-grid.is-my-turn .mm-card:not(.is-flipped):not(:disabled):hover .mm-card-crest {
+  opacity: 1;
+  transform: scale(1.16) rotate(12deg);
+}
+
+/* Face-Up Card Front */
+.mm-card-front {
+  transform: rotateY(180deg);
+  background: var(--card-front-bg);
+  border: 2px solid var(--border-strong);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+.mm-card-symbol {
+  font-size: clamp(1.7rem, 5.2vw, 2.75rem);
+  line-height: 1;
+  filter: drop-shadow(0 2px 3px rgba(31, 36, 33, 0.1));
+  transition: transform 0.25s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.mm-grid-4x5 .mm-card-symbol {
+  font-size: clamp(1.5rem, 4.4vw, 2.4rem);
+}
+
+.mm-grid-6x6 .mm-card-symbol {
+  font-size: clamp(1.18rem, 3.2vw, 1.85rem);
+}
+
+/* Currently Flipped (1st card awaiting 2nd flip) */
+.mm-card.is-active-flip .mm-card-front {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft), 0 8px 18px rgba(217, 155, 38, 0.24);
+}
+
+/* Matched Cards — Tinted by Matcher Seat (--p0 / --p1) */
+.mm-card.is-matched.is-matched-p0 .mm-card-front {
+  background: var(--p0-soft);
+  border-color: var(--p0);
+  box-shadow: 0 4px 14px var(--p0-ring);
+}
+
+.mm-card.is-matched.is-matched-p1 .mm-card-front {
+  background: var(--p1-soft);
+  border-color: var(--p1);
+  box-shadow: 0 4px 14px var(--p1-ring);
+}
+
+.mm-owner-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.mm-grid-6x6 .mm-owner-dot {
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+}
+
+.mm-card.is-matched .mm-owner-dot {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.mm-card.is-matched-p0 .mm-owner-dot {
+  background: var(--p0);
+}
+
+.mm-card.is-matched-p1 .mm-owner-dot {
+  background: var(--p1);
+}
+
+/* Celebratory Sparkle Pop on Fresh Match */
+.mm-sparkle {
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.mm-card.is-just-matched .mm-card-symbol {
+  animation: mmMatchPop 0.52s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+.mm-card.is-just-matched .mm-sparkle {
+  background: radial-gradient(circle, rgba(217, 155, 38, 0.42) 0%, transparent 68%);
+  animation: mmSparkleRing 0.65s ease-out forwards;
+}
+
+.mm-card.is-just-matched .mm-card-front {
+  animation: mmMatchGlow 0.65s ease-out;
+}
+
+@keyframes mmMatchPop {
+  0% { transform: scale(0.76) rotate(-8deg); }
+  50% { transform: scale(1.24) rotate(6deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes mmSparkleRing {
+  0% { opacity: 0.95; transform: scale(0.6); }
+  100% { opacity: 0; transform: scale(1.32); }
+}
+
+@keyframes mmMatchGlow {
+  0% { box-shadow: 0 0 0 0 rgba(217, 155, 38, 0.6); }
+  50% { box-shadow: 0 0 0 6px rgba(217, 155, 38, 0.25), 0 10px 22px rgba(217, 155, 38, 0.28); }
+  100% { box-shadow: 0 4px 14px rgba(31, 36, 33, 0.08); }
+}
+
+/* Staggered Deal-In Animation */
+.mm-card.is-deal-in {
+  animation: mmDealIn 0.34s cubic-bezier(0.2, 1.18, 0.35, 1) backwards;
+}
+
+@keyframes mmDealIn {
+  from { opacity: 0; transform: scale(0.76) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* Mismatch Gentle Shake */
+.mm-card.is-mismatch-reveal {
+  animation: mmShake 0.42s 0.24s ease-in-out;
+}
+
+.mm-card.is-mismatch-reveal .mm-card-front {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(201, 58, 43, 0.16), 0 6px 14px rgba(201, 58, 43, 0.16);
+}
+
+@keyframes mmShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px) rotate(-1.5deg); }
+  45% { transform: translateX(5px) rotate(1.5deg); }
+  70% { transform: translateX(-3px) rotate(-0.8deg); }
+  88% { transform: translateX(3px) rotate(0.8deg); }
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 760px) {
+  .mm-scoreboard {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .mm-center-progress {
+    grid-column: 1 / -1;
+    order: -1;
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 9px 14px;
+  }
+
+  .mm-progress-track {
+    width: 96px;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .mm-status-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .mm-last-pair {
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+
+  .mm-last-pair-note {
+    max-width: none;
+  }
+
+  .mm-board-card {
+    padding: 12px;
+    border-radius: 18px;
+  }
+
+  .mm-grid {
+    gap: 7px;
+  }
+
+  .mm-grid-4x5 {
+    gap: 6px;
+  }
+
+  .mm-grid-6x6 {
+    gap: 4.5px;
+  }
+
+  .mm-card-face {
+    border-radius: 11px;
+  }
+
+  .mm-grid-6x6 .mm-card-face {
+    border-radius: 8px;
+  }
+
+  .mm-player-card {
+    padding: 10px 11px;
+    gap: 8px;
+  }
+
+  .mm-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 1.15rem;
+  }
+
+  .mm-score-val {
+    font-size: 1.4rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-card.is-deal-in,
+  .mm-card.is-mismatch-reveal,
+  .mm-card.is-just-matched .mm-card-symbol,
+  .mm-card.is-just-matched .mm-sparkle {
+    animation: none;
+  }
+
+  .mm-card-inner {
+    transition-duration: 0.16s;
+  }
+}

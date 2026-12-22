@@ -12,6 +12,10 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
 function detectOrientation(cells) {
   if (!Array.isArray(cells) || cells.length < 2) return 'h';
   return cells[0].r === cells[1].r ? 'h' : 'v';
@@ -68,6 +72,10 @@ function countShotsStats(shotsMap) {
   return { total: vals.length, hits };
 }
 
+function makeShotSig(turnCount, bySeat, r, c, result) {
+  return `${turnCount ?? 0}:${bySeat}:${r},${c}:${result}`;
+}
+
 let instance = null;
 
 function createController(container, ctx, initialState) {
@@ -78,11 +86,36 @@ function createController(container, ctx, initialState) {
   let mobileTab = 'enemy'; // 'enemy' | 'mine'
   let unreadEnemyHit = false;
   let busy = false;
-  let fxCell = null; // { board: 'enemy'|'mine', key: 'r,c', kind: 'miss'|'hit'|'sunk' }
-  let fxTimer = null;
-  let sunkFlashKeys = new Set();
-  let sunkTimer = null;
-  let shakeTimer = null;
+
+  // One-shot shot FX state — consumed once per newly resolved shot so unrelated renders never re-fire animations
+  let lastResolvedTurnCount = initialState?.turnCount || 0;
+  let lastResolvedShotSig = initialState?.lastShot
+    ? makeShotSig(
+        initialState.turnCount || 0,
+        initialState.lastShot.bySeat,
+        initialState.lastShot.r,
+        initialState.lastShot.c,
+        initialState.lastShot.result
+      )
+    : null;
+  let pendingFx = null;
+  let activeTimers = [];
+
+  function clearAllTimers() {
+    for (const id of activeTimers) {
+      clearTimeout(id);
+    }
+    activeTimers = [];
+  }
+
+  function scheduleCleanup(fn, ms) {
+    const id = setTimeout(() => {
+      activeTimers = activeTimers.filter((t) => t !== id);
+      fn();
+    }, ms);
+    activeTimers.push(id);
+    return id;
+  }
 
   function partnerName() {
     const oppSeat = ctx.mySeat === 0 ? 1 : 0;
@@ -104,34 +137,101 @@ function createController(container, ctx, initialState) {
     return ship;
   }
 
-  function triggerFx(board, r, c, result, sunkCells) {
-    const key = coordKey(r, c);
-    fxCell = { board, key, kind: result };
-    if (fxTimer) clearTimeout(fxTimer);
-    fxTimer = setTimeout(() => {
-      fxCell = null;
-      render();
-    }, 650);
+  function findSunkShipCells(boardRole, r, c, eventSunkCells) {
+    if (Array.isArray(eventSunkCells) && eventSunkCells.length > 0) {
+      return eventSunkCells.map((cell) => ({ r: cell.r, c: cell.c }));
+    }
+    const pool = boardRole === 'enemy' ? (state?.partnerSunkShips || []) : (state?.myShips || []);
+    const found = pool.find((ship) =>
+      Array.isArray(ship.cells) && ship.cells.some((cell) => cell.r === r && cell.c === c)
+    );
+    return found ? found.cells.map((cell) => ({ r: cell.r, c: cell.c })) : [{ r, c }];
+  }
 
-    if (result === 'sunk' && Array.isArray(sunkCells)) {
-      sunkFlashKeys = new Set(sunkCells.map((cell) => coordKey(cell.r, cell.c)));
-      if (sunkTimer) clearTimeout(sunkTimer);
-      sunkTimer = setTimeout(() => {
-        sunkFlashKeys.clear();
-        render();
-      }, 950);
+  function findSunkShipId(boardRole, r, c, eventShipId) {
+    if (eventShipId) return eventShipId;
+    const pool = boardRole === 'enemy' ? (state?.partnerSunkShips || []) : (state?.myShips || []);
+    const found = pool.find((ship) =>
+      Array.isArray(ship.cells) && ship.cells.some((cell) => cell.r === r && cell.c === c)
+    );
+    return found?.id || null;
+  }
+
+  function applyTransientFx(fx) {
+    if (!fx || prefersReducedMotion()) return;
+
+    const targetCell = container.querySelector(
+      `.bs-cell[data-role="${fx.board}"][data-r="${fx.r}"][data-c="${fx.c}"]`
+    );
+    const targetCard = container.querySelector(
+      fx.board === 'enemy' ? '.bs-enemy-card' : '.bs-mine-card'
+    );
+
+    if (targetCell) {
+      const fxClass = `fx-${fx.result}`;
+      targetCell.classList.add(fxClass);
+      const duration = fx.result === 'sunk' ? 1050 : fx.result === 'miss' ? 760 : 680;
+      scheduleCleanup(() => targetCell.classList.remove(fxClass), duration);
     }
 
-    if (result === 'hit' || result === 'sunk') {
+    if (fx.result === 'sunk' && Array.isArray(fx.sunkCells)) {
+      fx.sunkCells.forEach((cell, idx) => {
+        const hullEl = container.querySelector(
+          `.bs-cell[data-role="${fx.board}"][data-r="${cell.r}"][data-c="${cell.c}"]`
+        );
+        if (!hullEl) return;
+        hullEl.style.setProperty('--bs-sunk-delay', `${idx * 55}ms`);
+        hullEl.classList.add('fx-sunk-hull');
+        scheduleCleanup(() => {
+          hullEl.classList.remove('fx-sunk-hull');
+          hullEl.style.removeProperty('--bs-sunk-delay');
+        }, 1150 + idx * 55);
+      });
+
+      if (fx.shipId) {
+        const pillEl = container.querySelector(
+          `${fx.board === 'enemy' ? '.bs-enemy-card' : '.bs-mine-card'} .bs-ship-pill[data-ship-id="${fx.shipId}"]`
+        );
+        if (pillEl) {
+          pillEl.classList.add('fx-pill-sunk');
+          scheduleCleanup(() => pillEl.classList.remove('fx-pill-sunk'), 900);
+        }
+      }
+    }
+
+    if (fx.result === 'sunk') {
+      if (targetCard) {
+        targetCard.classList.remove('bs-shake-sunk', 'bs-shake-hit');
+        void targetCard.offsetWidth;
+        targetCard.classList.add('bs-shake-sunk');
+        scheduleCleanup(() => targetCard.classList.remove('bs-shake-sunk'), 520);
+      }
       container.classList.remove('bs-shake');
       void container.offsetWidth;
       container.classList.add('bs-shake');
-      if (shakeTimer) clearTimeout(shakeTimer);
-      shakeTimer = setTimeout(() => container.classList.remove('bs-shake'), 380);
+      scheduleCleanup(() => container.classList.remove('bs-shake'), 440);
+    } else if (fx.result === 'hit') {
+      if (targetCard) {
+        targetCard.classList.remove('bs-shake-hit', 'bs-shake-sunk');
+        void targetCard.offsetWidth;
+        targetCard.classList.add('bs-shake-hit');
+        scheduleCleanup(() => targetCard.classList.remove('bs-shake-hit'), 340);
+      }
     }
   }
 
-  function renderGridHtml({ gridSize, role, ships, shots, sunkShips = [], interactive = false, preview = null, revealShips = null }) {
+  function renderGridHtml({
+    gridSize,
+    role,
+    ships,
+    shots,
+    sunkShips = [],
+    interactive = false,
+    preview = null,
+    revealShips = null,
+    radarActive = false,
+    lastShotKey = null,
+  }) {
     const shipMap = getShipPartMap(ships);
     const sunkMap = getShipPartMap(sunkShips);
     const revealMap = revealShips ? getShipPartMap(revealShips) : new Map();
@@ -144,8 +244,11 @@ function createController(container, ctx, initialState) {
       }
     }
 
-    let html = `<div class="bs-grid-wrap" style="--bs-size:${gridSize}">`;
-    // Top corner + column headers
+    let html = `<div class="bs-grid-wrap${radarActive ? ' is-radar-active' : ''}" style="--bs-size:${gridSize}">`;
+    html += `<div class="bs-sonar-bg" aria-hidden="true"></div>`;
+    if (radarActive) {
+      html += `<div class="bs-radar-sweep" aria-hidden="true"></div>`;
+    }
     html += `<div class="bs-grid">`;
     html += `<div class="bs-axis bs-corner" aria-hidden="true"></div>`;
     for (let c = 0; c < gridSize; c += 1) {
@@ -162,8 +265,7 @@ function createController(container, ctx, initialState) {
         const revealPart = revealMap.get(key);
         const isSelectedShip = role === 'setup' && myPart && myPart.ship.id === selectedShipId;
         const prevState = previewKeys.get(key);
-        const isFx = fxCell && fxCell.board === role && fxCell.key === key;
-        const isSunkFlash = (role === 'enemy' || role === 'mine') && sunkFlashKeys.has(key);
+        const isLastShot = Boolean(lastShotKey && lastShotKey === key);
 
         const classes = ['bs-cell'];
         if (role === 'setup' || role === 'mine') {
@@ -186,17 +288,14 @@ function createController(container, ctx, initialState) {
         if (prevState) {
           classes.push(`preview-${prevState}`);
         }
-        if (isFx) {
-          classes.push(`fx-${fxCell.kind}`);
-        }
-        if (isSunkFlash) {
-          classes.push('fx-sunk-hull');
+        if (isLastShot) {
+          classes.push('is-last-shot');
         }
 
         let inner = '';
         if (shot) {
           if (shot.result === 'miss') {
-            inner = `<span class="bs-mark bs-splash" aria-hidden="true">•</span>`;
+            inner = `<span class="bs-mark bs-splash" aria-hidden="true"><span class="bs-splash-dot"></span></span>`;
           } else if (shot.result === 'hit') {
             inner = `<span class="bs-mark bs-hit" aria-hidden="true">🔥</span>`;
           } else if (shot.result === 'sunk') {
@@ -236,7 +335,7 @@ function createController(container, ctx, initialState) {
 
             if (mode === 'setup') {
               return `
-                <button type="button" class="bs-ship-pill${isSelected ? ' selected' : ''}" data-select-ship="${escapeHtml(ship.id)}">
+                <button type="button" class="bs-ship-pill${isSelected ? ' selected' : ''}" data-select-ship="${escapeHtml(ship.id)}" data-ship-id="${escapeHtml(ship.id)}">
                   <span class="bs-ship-name">${escapeHtml(ship.name)}</span>
                   <span class="bs-pips">${pips}</span>
                 </button>
@@ -244,7 +343,7 @@ function createController(container, ctx, initialState) {
             }
 
             return `
-              <div class="bs-ship-pill readonly${isSunk ? ' sunk' : ''}">
+              <div class="bs-ship-pill readonly${isSunk ? ' sunk' : ''}" data-ship-id="${escapeHtml(ship.id)}">
                 <span class="bs-ship-name">${escapeHtml(ship.name)}</span>
                 <span class="bs-pips">${pips}</span>
               </div>
@@ -290,7 +389,7 @@ function createController(container, ctx, initialState) {
       : null;
 
     container.innerHTML = `
-      <div class="bs-shell">
+      <div class="bs-shell${ctx.mySeat === 1 ? ' bs-me-1' : ''}">
         <div class="bs-status-bar">
           <div class="bs-status-badge phase-setup">
             ⚓ ${myReady ? 'Fleet Locked — Waiting for Partner' : 'Deploy Your Fleet'}
@@ -505,6 +604,10 @@ function createController(container, ctx, initialState) {
     const myAlive = (state.myShips || []).filter((s) => (s.hits?.length || 0) < s.size).length;
     const enemyAlive = state.partnerShipsRemaining ?? 0;
 
+    const lastShot = state.lastShot;
+    const enemyLastKey = lastShot && lastShot.bySeat === ctx.mySeat ? coordKey(lastShot.r, lastShot.c) : null;
+    const mineLastKey = lastShot && lastShot.bySeat !== ctx.mySeat ? coordKey(lastShot.r, lastShot.c) : null;
+
     let statusText;
     let statusCls = 'bs-status-badge';
     if (isFinished) {
@@ -519,7 +622,7 @@ function createController(container, ctx, initialState) {
     }
 
     container.innerHTML = `
-      <div class="bs-shell bs-battle-mode">
+      <div class="bs-shell bs-battle-mode${ctx.mySeat === 1 ? ' bs-me-1' : ''}${isFinished ? ' is-finished' : ''}">
         <div class="bs-status-bar">
           <div class="${statusCls}">${escapeHtml(statusText)}</div>
           ${renderLastShotBadge()}
@@ -535,7 +638,7 @@ function createController(container, ctx, initialState) {
         </div>
 
         <div class="bs-boards">
-          <section class="bs-board-card card bs-enemy-card${isMyTurn ? ' is-active-target' : ''}${mobileTab === 'enemy' ? ' mobile-show' : ''}">
+          <section class="bs-board-card card bs-enemy-card${isMyTurn ? ' is-active-target' : ''}${mobileTab === 'enemy' || isFinished ? ' mobile-show' : ''}">
             <div class="bs-board-head">
               <div>
                 <h3 class="bs-heading">🎯 Enemy Waters</h3>
@@ -551,11 +654,13 @@ function createController(container, ctx, initialState) {
               sunkShips: state.partnerSunkShips,
               revealShips: isFinished ? state.partnerShips : null,
               interactive: isMyTurn,
+              radarActive: isMyTurn,
+              lastShotKey: enemyLastKey,
             })}
             ${renderFleetPills(buildEnemyFleetSummary(), 'enemy')}
           </section>
 
-          <section class="bs-board-card card bs-mine-card${mobileTab === 'mine' ? ' mobile-show' : ''}">
+          <section class="bs-board-card card bs-mine-card${mobileTab === 'mine' || isFinished ? ' mobile-show' : ''}">
             <div class="bs-board-head">
               <div>
                 <h3 class="bs-heading">🛡️ Your Fleet</h3>
@@ -568,6 +673,8 @@ function createController(container, ctx, initialState) {
               ships: state.myShips,
               shots: state.partnerShots,
               interactive: false,
+              radarActive: false,
+              lastShotKey: mineLastKey,
             })}
             ${renderFleetPills(state.myShips, 'mine')}
           </section>
@@ -593,8 +700,11 @@ function createController(container, ctx, initialState) {
       cellBtn.addEventListener('click', async () => {
         if (!isMyTurn || alreadyShot || busy) return;
         busy = true;
-        await ctx.sendAction('fire', { r, c });
-        busy = false;
+        try {
+          await ctx.sendAction('fire', { r, c });
+        } finally {
+          busy = false;
+        }
       });
     });
   }
@@ -602,52 +712,108 @@ function createController(container, ctx, initialState) {
   function render() {
     if (!state) return;
     if (state.phase === 'setup') {
+      pendingFx = null;
       renderSetupView();
     } else {
       renderBattleView();
+      if (pendingFx) {
+        const fx = pendingFx;
+        pendingFx = null;
+        applyTransientFx(fx);
+      }
     }
   }
 
-  function handleEvent(event) {
-    if (!event) return;
-    if (event.type === 'battle_started') {
-      mobileTab = 'enemy';
-      unreadEnemyHit = false;
-      ctx.audio?.turnPing?.();
-      ctx.haptics?.(20);
-      ctx.toast?.('⚓ Battle Stations! Fire when ready.');
-      return;
-    }
-    if (event.type === 'ready' && event.seat !== ctx.mySeat) {
-      ctx.audio?.pop?.();
-      return;
-    }
-    if (event.type === 'shot') {
-      const isMine = event.seat === ctx.mySeat;
-      const board = isMine ? 'enemy' : 'mine';
-      triggerFx(board, event.r, event.c, event.result, event.sunkCells);
+  function queueShotFeedback({ bySeat, r, c, result, sunkCells, shipId, shipName, gameOver, turnCount }) {
+    const sig = makeShotSig(turnCount, bySeat, r, c, result);
+    if (sig === lastResolvedShotSig) return;
+    lastResolvedShotSig = sig;
+    lastResolvedTurnCount = turnCount ?? lastResolvedTurnCount;
 
-      if (!isMine && (event.result === 'hit' || event.result === 'sunk') && mobileTab !== 'mine') {
-        unreadEnemyHit = true;
-      }
+    const isMine = bySeat === ctx.mySeat;
+    const board = isMine ? 'enemy' : 'mine';
+    const resolvedSunkCells = result === 'sunk' ? findSunkShipCells(board, r, c, sunkCells) : null;
+    const resolvedShipId = result === 'sunk' ? findSunkShipId(board, r, c, shipId) : null;
 
-      if (event.result === 'miss') {
-        ctx.audio?.miss?.();
-      } else if (event.result === 'hit') {
-        ctx.audio?.hit?.();
-        ctx.haptics?.(24);
-      } else if (event.result === 'sunk') {
-        ctx.audio?.hit?.();
-        setTimeout(() => ctx.audio?.score?.(), 110);
-        ctx.haptics?.([28, 35, 45]);
-        if (!event.gameOver) {
-          ctx.toast?.(
-            isMine
-              ? `🚢 You sank ${partnerName()}’s ${event.shipName}!`
-              : `💥 ${partnerName()} sank your ${event.shipName}!`
-          );
-        }
+    pendingFx = {
+      board,
+      r,
+      c,
+      result,
+      sunkCells: resolvedSunkCells,
+      shipId: resolvedShipId,
+    };
+
+    if (!isMine && (result === 'hit' || result === 'sunk') && mobileTab !== 'mine') {
+      unreadEnemyHit = true;
+    }
+
+    if (result === 'miss') {
+      ctx.audio?.miss?.();
+    } else if (result === 'hit') {
+      ctx.audio?.hit?.();
+      ctx.haptics?.(24);
+    } else if (result === 'sunk') {
+      ctx.audio?.hit?.();
+      scheduleCleanup(() => ctx.audio?.score?.(), 110);
+      ctx.haptics?.([28, 35, 45]);
+      if (!gameOver && shipName) {
+        ctx.toast?.(
+          isMine
+            ? `🚢 You sank ${partnerName()}’s ${shipName}!`
+            : `💥 ${partnerName()} sank your ${shipName}!`
+        );
       }
+    }
+  }
+
+  function handleEvent(event, nextState) {
+    if (event) {
+      if (event.type === 'battle_started') {
+        mobileTab = 'enemy';
+        unreadEnemyHit = false;
+        lastResolvedTurnCount = nextState?.turnCount || 0;
+        lastResolvedShotSig = null;
+        ctx.audio?.turnPing?.();
+        ctx.haptics?.(20);
+        ctx.toast?.('⚓ Battle Stations! Fire when ready.');
+        return;
+      }
+      if (event.type === 'ready' && event.seat !== ctx.mySeat) {
+        ctx.audio?.pop?.();
+        return;
+      }
+      if (event.type === 'shot') {
+        queueShotFeedback({
+          bySeat: event.seat,
+          r: event.r,
+          c: event.c,
+          result: event.result,
+          sunkCells: event.sunkCells,
+          shipId: event.shipId,
+          shipName: event.shipName,
+          gameOver: Boolean(event.gameOver),
+          turnCount: nextState?.turnCount ?? (lastResolvedTurnCount + 1),
+        });
+        return;
+      }
+    }
+
+    // Fallback: detect newly resolved shot when state advances without an explicit event object
+    const nextCount = nextState?.turnCount || 0;
+    const ls = nextState?.lastShot;
+    if (nextState?.phase !== 'setup' && nextCount > lastResolvedTurnCount && ls) {
+      queueShotFeedback({
+        bySeat: ls.bySeat,
+        r: ls.r,
+        c: ls.c,
+        result: ls.result,
+        sunkCells: null,
+        shipId: null,
+        shipName: ls.shipName,
+        gameOver: nextState.status === 'finished',
+        turnCount: nextCount,
+      });
     }
   }
 
@@ -662,14 +828,15 @@ function createController(container, ctx, initialState) {
         selectedShipId = null;
         mobileTab = 'enemy';
         unreadEnemyHit = false;
+        lastResolvedTurnCount = 0;
+        lastResolvedShotSig = null;
+        pendingFx = null;
       }
-      if (event) handleEvent(event);
+      handleEvent(event, nextState);
       render();
     },
     destroy() {
-      if (fxTimer) clearTimeout(fxTimer);
-      if (sunkTimer) clearTimeout(sunkTimer);
-      if (shakeTimer) clearTimeout(shakeTimer);
+      clearAllTimers();
       container.classList.remove('bs-shake');
       container.innerHTML = '';
     },

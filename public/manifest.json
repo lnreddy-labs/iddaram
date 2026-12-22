@@ -1,16 +1,45 @@
 {
+  "id": "/",
   "name": "Iddaram — Couple Games Hub",
   "short_name": "Iddaram",
-  "description": "Cozy two-player online games hub for you and your partner.",
+  "description": "Cozy two-player online games hub for you and your partner — 18 games, live voice chat, reactions, and shared history.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#FAF7F2",
   "theme_color": "#E05A47",
+  "categories": ["games", "entertainment", "social"],
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%23E05A47'/%3E%3Ccircle cx='70' cy='96' r='28' fill='%23FAF7F2'/%3E%3Ccircle cx='122' cy='96' r='28' fill='%23F6C96E' opacity='.92'/%3E%3C/svg%3E",
+      "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
   ]
 }

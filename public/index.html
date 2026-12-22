@@ -6,6 +6,9 @@
   <title>Iddaram — Play Games Together</title>
   <meta name="description" content="Play Bingo, Connect Four, Battleship, Word Duel, Dots & Boxes, SOS, Tic-Tac-Toe, and Rock Paper Scissors online with your partner." />
   <meta name="theme-color" content="#E05A47" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +36,10 @@
       </button>
 
       <div class="topbar-actions">
+        <button type="button" class="icon-btn pwa-install-btn hidden" id="pwa-install-btn" title="Install Iddaram app" aria-label="Install app">
+          <span aria-hidden="true">📲</span><span>Install</span>
+        </button>
+
         <button type="button" class="icon-btn room-pill hidden" id="header-room-pill" title="Copy invite link">
           <span class="room-pill-label">ROOM</span>
           <strong id="header-room-code">------</strong>
@@ -51,6 +58,10 @@
         </button>
       </div>
     </header>
+
+    <div id="cold-start-banner" class="cold-start-banner hidden" role="status" aria-live="polite">
+      ☕ Waking up the game server… usually takes a few seconds
+    </div>
 
     <main class="main-content">
       <!-- HOME VIEW (Game-First + Single Smart Profile) -->
@@ -273,6 +284,7 @@
       <h2 id="victory-title" class="victory-title">Victory!</h2>
       <p id="victory-subtitle" class="victory-subtitle"></p>
       <div id="victory-score-pill" class="victory-score-pill"></div>
+      <div id="victory-stake-pill" class="victory-stake-pill hidden"></div>
       <div id="victory-actions" class="victory-actions"></div>
     </div>
   </div>
@@ -366,6 +378,16 @@
         <button type="button" class="btn btn-ghost btn-sm" data-close="modal-playlist">✕</button>
       </div>
       <p class="card-desc">Pick 2–7 games for a mini-tournament together.</p>
+      <div class="field playlist-stake-field">
+        <label for="playlist-stake">Playful Stake / Wager <span class="label-opt">(optional)</span></label>
+        <input id="playlist-stake" class="input" type="text" maxlength="80" placeholder="e.g. Loser makes chai ☕" autocomplete="off" />
+        <div class="stake-chips" id="playlist-stake-chips">
+          <button type="button" class="stake-chip" data-stake="Loser makes chai ☕">Loser makes chai ☕</button>
+          <button type="button" class="stake-chip" data-stake="Winner picks movie 🎬">Winner picks movie 🎬</button>
+          <button type="button" class="stake-chip" data-stake="Loser does dishes 🍽️">Loser does dishes 🍽️</button>
+          <button type="button" class="stake-chip" data-stake="Winner gets a massage 💆">Winner gets a massage 💆</button>
+        </div>
+      </div>
       <div id="playlist-options" class="playlist-list"></div>
       <button type="button" class="btn btn-primary" style="width:100%;" id="playlist-start-btn">Start Playlist</button>
     </div>
@@ -393,5 +415,6 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/pwa.js"></script>
 </body>
 </html>

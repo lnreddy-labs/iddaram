@@ -218,3 +218,101 @@ test('Turn timer: createRoom default, turnRemainingMs, supportsTimer=false exemp
   assert.match(room.currentGame.state.summary, /Hari wins on time/);
   assert.equal(room.turnDeadline, null);
 });
+
+test('Playlist stake: sanitization, 80-char cap, persistence across playlist games, and completion', () => {
+  const registry = new GameRegistry('/nonexistent');
+  registry.register(createMockPlugin('mock1'));
+  registry.register(createMockPlugin('mock2'));
+  const rooms = new HubRoomManager(registry);
+
+  const { room, player: p0 } = rooms.createRoom({ hostName: 'Hari', socketId: 's0' });
+  const { player: p1 } = rooms.joinRoom({ code: room.code, name: 'Priya', socketId: 's1' });
+
+  // Trims whitespace and caps at 80 chars
+  const longStake = `   Loser   makes   chai ☕ ${'x'.repeat(100)}   `;
+  const started = rooms.startPlaylist(room.code, p0.token, ['mock1', 'mock2'], longStake);
+  assert.equal(started.error, undefined);
+  assert.equal(room.playlist.active, true);
+  assert.equal(room.playlist.stake.length, 80);
+  assert.ok(room.playlist.stake.startsWith('Loser makes chai ☕ '));
+
+  // Serialized for both players
+  const s0 = rooms.serializeForPlayer(room, 0);
+  const s1 = rooms.serializeForPlayer(room, 1);
+  assert.equal(s0.playlist.stake, room.playlist.stake);
+  assert.equal(s1.playlist.stake, room.playlist.stake);
+
+  // Finish game 1 and advance to game 2 -> stake persists
+  rooms.handleGameAction(room.code, p0.token, 'score');
+  rooms.handleGameAction(room.code, p1.token, 'score');
+  rooms.handleGameAction(room.code, p0.token, 'score'); // p0 wins mock1
+  assert.equal(room.playlist.completed, false);
+  const nextRes = rooms.nextPlaylistGame(room.code, p0.token);
+  assert.equal(nextRes.gameId, 'mock2');
+  assert.equal(room.playlist.stake.length, 80);
+
+  // Finish game 2 -> playlist completed, stake still intact for celebration
+  const starterToken = room.currentGame.starterSeat === 0 ? p0.token : p1.token;
+  const otherToken = room.currentGame.starterSeat === 0 ? p1.token : p0.token;
+  rooms.handleGameAction(room.code, starterToken, 'score');
+  rooms.handleGameAction(room.code, otherToken, 'score');
+  rooms.handleGameAction(room.code, starterToken, 'score');
+  assert.equal(room.playlist.completed, true);
+  assert.equal(room.playlist.stake.length, 80);
+
+  // Non-string / blank stake defaults cleanly to empty string
+  const blankStart = rooms.startPlaylist(room.code, p0.token, ['mock1', 'mock2'], '   ');
+  assert.equal(blankStart.error, undefined);
+  assert.equal(room.playlist.stake, '');
+
+  const nonStringStart = rooms.startPlaylist(room.code, p0.token, ['mock1', 'mock2'], 12345);
+  assert.equal(nonStringStart.error, undefined);
+  assert.equal(room.playlist.stake, '');
+});
+
+test('Change rules on rematch: updateGameSettings while finished applies to next rematch round', () => {
+  const registry = new GameRegistry('/nonexistent');
+  registry.register(createMockPlugin('mock'));
+  const rooms = new HubRoomManager(registry);
+
+  const { room, player: p0 } = rooms.createRoom({ hostName: 'Hari', socketId: 's0' });
+  const { player: p1 } = rooms.joinRoom({ code: room.code, name: 'Priya', socketId: 's1' });
+
+  // Round 1 with target: 2
+  rooms.startGame(room.code, p0.token, 'mock', { target: 2 });
+  rooms.handleGameAction(room.code, p0.token, 'score');
+  rooms.handleGameAction(room.code, p1.token, 'score');
+  const fin = rooms.handleGameAction(room.code, p0.token, 'score');
+  assert.equal(fin.finished, true);
+  assert.equal(room.status, 'finished');
+  assert.deepEqual(room.gameSettings, { target: 2 });
+
+  // Player 1 requests rematch first, then Player 2 updates rules during 'finished'
+  const r1 = rooms.requestRematch(room.code, p0.token);
+  assert.equal(r1.restarted, false);
+  assert.equal(p0.rematchReady, true);
+
+  const upd = rooms.updateGameSettings(room.code, p1.token, undefined, { target: 3 });
+  assert.equal(upd.error, undefined);
+  assert.equal(room.status, 'finished');
+  assert.deepEqual(room.gameSettings, { target: 3 });
+  assert.equal(p0.rematchReady, true);
+
+  // Player 2 accepts rematch -> Round 2 starts with target: 3!
+  const r2 = rooms.requestRematch(room.code, p1.token);
+  assert.equal(r2.restarted, true);
+  assert.equal(r2.roundNumber, 2);
+  assert.deepEqual(room.gameSettings, { target: 3 });
+
+  // Seat 1 starts round 2; reaching score 2 should NOT finish the game now (target is 3)
+  rooms.handleGameAction(room.code, p1.token, 'score'); // p1:1
+  rooms.handleGameAction(room.code, p0.token, 'score'); // p0:1
+  const atTwo = rooms.handleGameAction(room.code, p1.token, 'score'); // p1:2
+  assert.equal(atTwo.finished, false);
+  assert.equal(room.status, 'playing');
+
+  rooms.handleGameAction(room.code, p0.token, 'score'); // p0:2
+  const atThree = rooms.handleGameAction(room.code, p1.token, 'score'); // p1:3 wins!
+  assert.equal(atThree.finished, true);
+  assert.equal(atThree.result.winnerSeat, 1);
+});

@@ -85,6 +85,7 @@ function pieceSvg(color, type) {
 }
 
 let rootEl = null;
+let statusBarEl = null;
 let statusDotEl = null;
 let statusTextEl = null;
 let alertBadgeEl = null;
@@ -107,6 +108,32 @@ let resignConfirmOpen = false;
 let busy = false;
 let lastHistoryLen = -1;
 let lastSoundSig = null;
+
+// Animation trackers — ensure FLIP glide & capture burst fire ONLY on new forward moves
+let lastSeenMoveCount = null;
+let lastSeenMoveSig = null;
+let lastCapturedTotal = null;
+let activeAnimTimers = [];
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function clearAnimTimers() {
+  for (const id of activeAnimTimers) {
+    clearTimeout(id);
+  }
+  activeAnimTimers = [];
+}
+
+function scheduleAnimCleanup(fn, ms) {
+  const id = setTimeout(() => {
+    activeAnimTimers = activeAnimTimers.filter((t) => t !== id);
+    fn();
+  }, ms);
+  activeAnimTimers.push(id);
+  return id;
+}
 
 function isMyTurn(state, ctx) {
   return Boolean(state && state.status === 'playing' && state.turnSeat === (ctx?.mySeat ?? 0));
@@ -209,6 +236,20 @@ function hidePromotionModal() {
   if (promoModalEl) promoModalEl.classList.add('hidden');
 }
 
+function handleKeyDown(e) {
+  if (!rootEl || !currentState || !currentCtx) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === 'Escape') {
+    if (pendingPromotion) {
+      hidePromotionModal();
+      renderBoard();
+    } else if (selectedIdx !== null) {
+      selectedIdx = null;
+      renderBoard();
+    }
+  }
+}
+
 function handleSquareClick(idx) {
   if (!currentState || !currentCtx || busy || pendingPromotion) return;
   if (!isMyTurn(currentState, currentCtx)) return;
@@ -275,6 +316,7 @@ function renderPlayerBar(barEl, color, isSelf) {
 
   barEl.classList.toggle('is-active', isTurn);
   barEl.classList.toggle('is-in-check', isCheck);
+  barEl.classList.toggle('is-self', isSelf);
   barEl.innerHTML = `
     <div class="ch-player-info">
       <span class="ch-color-chip ${color === 'w' ? 'is-white' : 'is-black'}" aria-label="${color === 'w' ? 'White' : 'Black'}"></span>
@@ -299,7 +341,63 @@ function escapeText(str) {
   });
 }
 
-function renderBoard() {
+function applyMoveAnimations(btnByIdx, animInfo) {
+  if (!animInfo || prefersReducedMotion()) return;
+
+  const glidePiece = (fromIdx, toIdx, isPromo) => {
+    const fromBtn = btnByIdx[fromIdx];
+    const toBtn = btnByIdx[toIdx];
+    if (!fromBtn || !toBtn) return;
+    const pieceWrap = toBtn.querySelector('.ch-piece-wrap');
+    if (!pieceWrap) return;
+
+    const fromRect = fromBtn.getBoundingClientRect();
+    const toRect = toBtn.getBoundingClientRect();
+    const dx = fromRect.left - toRect.left;
+    const dy = fromRect.top - toRect.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+
+    pieceWrap.style.setProperty('--ch-dx', `${dx}px`);
+    pieceWrap.style.setProperty('--ch-dy', `${dy}px`);
+    toBtn.classList.add('is-glide-dest');
+    pieceWrap.classList.add('is-gliding');
+    if (isPromo) pieceWrap.classList.add('is-promoted');
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      toBtn.classList.remove('is-glide-dest');
+      pieceWrap.classList.remove('is-gliding', 'is-promoted');
+      pieceWrap.style.removeProperty('--ch-dx');
+      pieceWrap.style.removeProperty('--ch-dy');
+    };
+    pieceWrap.addEventListener('animationend', cleanup, { once: true });
+    scheduleAnimCleanup(cleanup, 380);
+  };
+
+  glidePiece(animInfo.from, animInfo.to, animInfo.isPromotion);
+
+  if (Number.isInteger(animInfo.rookFrom) && Number.isInteger(animInfo.rookTo)) {
+    glidePiece(animInfo.rookFrom, animInfo.rookTo, false);
+  }
+
+  if (animInfo.isCapture) {
+    const burstIdx = Number.isInteger(animInfo.epCapturedIdx) ? animInfo.epCapturedIdx : animInfo.to;
+    const burstBtn = btnByIdx[burstIdx];
+    if (burstBtn) {
+      const burst = document.createElement('span');
+      burst.className = 'ch-capture-burst';
+      burst.setAttribute('aria-hidden', 'true');
+      burstBtn.appendChild(burst);
+      scheduleAnimCleanup(() => {
+        if (burst.parentNode) burst.remove();
+      }, 460);
+    }
+  }
+}
+
+function renderBoard(animInfo = null) {
   if (!boardEl || !currentState || !currentCtx) return;
 
   const board = currentState.board || [];
@@ -314,12 +412,15 @@ function renderBoard() {
   boardEl.classList.toggle('is-flipped', flipped);
   boardEl.classList.toggle('is-my-turn', myTurn && !busy);
 
+  const btnByIdx = new Array(64);
+
   for (let dRow = 0; dRow < 8; dRow += 1) {
     for (let dCol = 0; dCol < 8; dCol += 1) {
       const r = flipped ? 7 - dRow : dRow;
       const c = flipped ? 7 - dCol : dCol;
       const idx = r * 8 + c;
       const btn = squareBtns[dRow][dCol];
+      btnByIdx[idx] = btn;
       const piece = board[idx] || null;
 
       const isLight = (r + c) % 2 === 0;
@@ -335,6 +436,8 @@ function renderBoard() {
       btn.dataset.idx = String(idx);
       btn.className = `ch-sq ${isLight ? 'is-light' : 'is-dark'}`;
       if (isLastFrom || isLastTo) btn.classList.add('is-last');
+      if (isLastFrom) btn.classList.add('is-last-from');
+      if (isLastTo) btn.classList.add('is-last-to');
       if (isSelected) btn.classList.add('is-selected');
       if (isCheckSquare) btn.classList.add('is-check');
       if (showHints && isTarget && !isCaptureTarget) btn.classList.add('is-hint-dot');
@@ -352,6 +455,9 @@ function renderBoard() {
       if (dRow === 7) {
         content += `<span class="ch-coord ch-coord-file" aria-hidden="true">${FILES[c]}</span>`;
       }
+      if (isCheckSquare) {
+        content += '<span class="ch-check-halo" aria-hidden="true"></span>';
+      }
       if (piece) {
         content += `<span class="ch-piece-wrap">${pieceSvg(piece.color, piece.type)}</span>`;
       }
@@ -364,6 +470,10 @@ function renderBoard() {
 
       btn.innerHTML = content;
     }
+  }
+
+  if (animInfo) {
+    applyMoveAnimations(btnByIdx, animInfo);
   }
 }
 
@@ -403,13 +513,17 @@ function renderHistory() {
 }
 
 function renderStatus() {
-  if (!statusDotEl || !statusTextEl || !alertBadgeEl || !currentState || !currentCtx) return;
+  if (!statusBarEl || !statusDotEl || !statusTextEl || !alertBadgeEl || !currentState || !currentCtx) return;
 
   const mySeat = currentCtx.mySeat ?? 0;
   const myTurn = isMyTurn(currentState, currentCtx);
   const finished = currentState.status === 'finished';
   const activeColor = currentState.turnColor === 'b' ? 'b' : 'w';
   const inCheck = Boolean(currentState.inCheck) && !finished;
+
+  statusBarEl.classList.toggle('is-my-turn', myTurn && !finished);
+  statusBarEl.classList.toggle('is-in-check', inCheck);
+  statusBarEl.classList.toggle('is-finished', finished);
 
   statusDotEl.className = 'ch-status-dot';
   alertBadgeEl.className = 'ch-alert-badge hidden';
@@ -460,8 +574,8 @@ function buildDOM(container) {
   rootEl.className = 'ch-wrap';
 
   // Status bar
-  const statusBar = document.createElement('div');
-  statusBar.className = 'ch-status-bar';
+  statusBarEl = document.createElement('div');
+  statusBarEl.className = 'ch-status-bar';
 
   const statusLeft = document.createElement('div');
   statusLeft.className = 'ch-status-left';
@@ -478,8 +592,8 @@ function buildDOM(container) {
   alertBadgeEl = document.createElement('span');
   alertBadgeEl.className = 'ch-alert-badge hidden';
 
-  statusBar.appendChild(statusLeft);
-  statusBar.appendChild(alertBadgeEl);
+  statusBarEl.appendChild(statusLeft);
+  statusBarEl.appendChild(alertBadgeEl);
 
   // Top player bar (opponent)
   topBarEl = document.createElement('div');
@@ -605,7 +719,7 @@ function buildDOM(container) {
   footer.appendChild(historyCard);
   footer.appendChild(actions);
 
-  rootEl.appendChild(statusBar);
+  rootEl.appendChild(statusBarEl);
   rootEl.appendChild(topBarEl);
   rootEl.appendChild(boardFrame);
   rootEl.appendChild(bottomBarEl);
@@ -640,10 +754,66 @@ function handleMoveAudio(event, state, ctx) {
   }
 }
 
+function detectNewMoveAnimation(state, event) {
+  const historyLen = Array.isArray(state.history) ? state.history.length : 0;
+  const totalCaptured = (state.captured?.w?.length || 0) + (state.captured?.b?.length || 0);
+  const lm = state.lastMove || null;
+  const moveSig = lm && Number.isInteger(lm.from) && Number.isInteger(lm.to)
+    ? `${historyLen}:${lm.from}:${lm.to}`
+    : null;
+
+  let animInfo = null;
+  const isInitial = lastSeenMoveCount === null;
+  const moveAdvanced = !isInitial && moveSig !== null && historyLen > lastSeenMoveCount && moveSig !== lastSeenMoveSig;
+
+  if (moveAdvanced && event?.type !== 'undo') {
+    const from = lm.from;
+    const to = lm.to;
+    const movedPiece = state.board?.[to] || null;
+    const isCapture = Boolean(event?.capture) || (lastCapturedTotal !== null && totalCaptured > lastCapturedTotal);
+    const isPromotion = Boolean(event?.promotion);
+
+    let rookFrom = null;
+    let rookTo = null;
+    if (movedPiece?.type === 'k' && Math.abs(idxToCol(to) - idxToCol(from)) === 2) {
+      const row = idxToRow(from);
+      if (idxToCol(to) === 6) {
+        rookFrom = row * 8 + 7;
+        rookTo = row * 8 + 5;
+      } else if (idxToCol(to) === 2) {
+        rookFrom = row * 8 + 0;
+        rookTo = row * 8 + 3;
+      }
+    }
+
+    let epCapturedIdx = null;
+    if (event?.enPassant) {
+      epCapturedIdx = idxToRow(from) * 8 + idxToCol(to);
+    }
+
+    animInfo = {
+      from,
+      to,
+      isCapture,
+      isPromotion,
+      rookFrom,
+      rookTo,
+      epCapturedIdx,
+    };
+  }
+
+  lastSeenMoveCount = historyLen;
+  lastSeenMoveSig = moveSig;
+  lastCapturedTotal = totalCaptured;
+  return animInfo;
+}
+
 function render(state, event, ctx) {
   if (!rootEl || !state) return;
   currentState = state;
   currentCtx = ctx;
+
+  rootEl.classList.toggle('ch-me-1', (ctx?.mySeat ?? 0) === 1);
 
   // Clear stale selection if it's no longer our turn or piece changed
   if (!isMyTurn(state, ctx)) {
@@ -661,6 +831,7 @@ function render(state, event, ctx) {
     resignConfirmOpen = false;
   }
 
+  const animInfo = detectNewMoveAnimation(state, event);
   handleMoveAudio(event, state, ctx);
 
   const myColor = getMyColor(state, ctx);
@@ -669,7 +840,7 @@ function render(state, event, ctx) {
   renderStatus();
   renderPlayerBar(topBarEl, oppColor, false);
   renderPlayerBar(bottomBarEl, myColor, true);
-  renderBoard();
+  renderBoard(animInfo);
   renderHistory();
   syncResignUi();
 }
@@ -683,6 +854,11 @@ export default {
     busy = false;
     lastHistoryLen = -1;
     lastSoundSig = null;
+    lastSeenMoveCount = null;
+    lastSeenMoveSig = null;
+    lastCapturedTotal = null;
+    clearAnimTimers();
+    window.addEventListener('keydown', handleKeyDown);
     render(state, null, ctx);
   },
 
@@ -691,7 +867,10 @@ export default {
   },
 
   unmount() {
+    window.removeEventListener('keydown', handleKeyDown);
+    clearAnimTimers();
     rootEl = null;
+    statusBarEl = null;
     statusDotEl = null;
     statusTextEl = null;
     alertBadgeEl = null;
@@ -713,5 +892,8 @@ export default {
     busy = false;
     lastHistoryLen = -1;
     lastSoundSig = null;
+    lastSeenMoveCount = null;
+    lastSeenMoveSig = null;
+    lastCapturedTotal = null;
   },
 };

@@ -208,7 +208,7 @@ function attachSocketHandlers(io, rooms, store) {
     });
 
     socket.on('playlist:start', (payload = {}, cb) => {
-      const res = rooms.startPlaylist(payload.code, payload.token, payload.gameIds);
+      const res = rooms.startPlaylist(payload.code, payload.token, payload.gameIds, payload.stake);
       if (res.error) return cb?.({ ok: false, error: res.error });
       emitRoomState(res.room, 'game:started', {
         gameId: res.gameId,

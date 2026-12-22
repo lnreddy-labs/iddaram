@@ -1,14 +1,25 @@
-/* Chess — Iddaram Hub Plugin */
+/* Chess — Iddaram Hub Plugin
+ * Tactile Staunton board with FLIP piece glides, warm last-move trails,
+ * pulsing check halo, capture impact bursts, and Cozy Night dark mode balance.
+ */
 
 .ch-wrap {
-  --ch-light-sq: #F0DEC2;
-  --ch-dark-sq: #B6855D;
-  --ch-frame-bg: linear-gradient(155deg, #6B4A31 0%, #4E3422 58%, #3B2719 100%);
-  --ch-frame-border: #8A6242;
-  --ch-coord-light: #7E5636;
-  --ch-coord-dark: #F5E6CD;
-  --ch-hint-dot: rgba(46, 36, 26, 0.34);
-  --ch-hint-ring: rgba(46, 36, 26, 0.38);
+  --ch-me: var(--p0);
+  --ch-me-soft: var(--p0-soft);
+  --ch-me-ring: var(--p0-ring);
+  --ch-light-sq: #F2E2C6;
+  --ch-dark-sq: #B4835A;
+  --ch-frame-bg: linear-gradient(155deg, #6E4C32 0%, #4E3422 58%, #3A2518 100%);
+  --ch-frame-border: #8F6545;
+  --ch-coord-light: #7D5535;
+  --ch-coord-dark: #F7E8CF;
+  --ch-hint-dot: rgba(42, 31, 22, 0.34);
+  --ch-hint-dot-edge: rgba(255, 250, 240, 0.36);
+  --ch-hint-ring: rgba(42, 31, 22, 0.44);
+  --ch-last-from-light: rgba(217, 155, 38, 0.28);
+  --ch-last-from-dark: rgba(235, 178, 56, 0.32);
+  --ch-last-to-light: rgba(226, 162, 36, 0.46);
+  --ch-last-to-dark: rgba(242, 184, 58, 0.52);
 
   display: flex;
   flex-direction: column;
@@ -21,17 +32,34 @@
   color: var(--ink);
   user-select: none;
   -webkit-user-select: none;
+  animation: ch-fade-up 0.26s ease-out;
+}
+
+.ch-wrap.ch-me-1 {
+  --ch-me: var(--p1);
+  --ch-me-soft: var(--p1-soft);
+  --ch-me-ring: var(--p1-ring);
 }
 
 [data-mode="dark"] .ch-wrap {
-  --ch-light-sq: #CBB69A;
-  --ch-dark-sq: #785940;
-  --ch-frame-bg: linear-gradient(155deg, #3D3129 0%, #2A221D 60%, #1F1915 100%);
-  --ch-frame-border: #5A4738;
-  --ch-coord-light: #5C402B;
-  --ch-coord-dark: #E8D9C3;
-  --ch-hint-dot: rgba(20, 16, 12, 0.4);
-  --ch-hint-ring: rgba(20, 16, 12, 0.48);
+  --ch-light-sq: #CDBAA0;
+  --ch-dark-sq: #7C5E46;
+  --ch-frame-bg: linear-gradient(155deg, #3D3129 0%, #28201B 60%, #1C1613 100%);
+  --ch-frame-border: #5E4A3B;
+  --ch-coord-light: #563B27;
+  --ch-coord-dark: #EDE0CC;
+  --ch-hint-dot: rgba(22, 16, 12, 0.44);
+  --ch-hint-dot-edge: rgba(255, 246, 230, 0.32);
+  --ch-hint-ring: rgba(255, 232, 185, 0.72);
+  --ch-last-from-light: rgba(217, 155, 38, 0.3);
+  --ch-last-from-dark: rgba(235, 178, 56, 0.36);
+  --ch-last-to-light: rgba(232, 168, 42, 0.48);
+  --ch-last-to-dark: rgba(244, 186, 62, 0.54);
+}
+
+@keyframes ch-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .ch-wrap .hidden {
@@ -47,9 +75,27 @@
   width: 100%;
   padding: 9px 14px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: 14px;
   box-shadow: var(--shadow-sm);
+  transition: border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+}
+
+.ch-status-bar.is-my-turn {
+  border-color: var(--ch-me);
+  background: linear-gradient(90deg, var(--ch-me-soft) 0%, var(--surface) 58%);
+  box-shadow: 0 5px 16px var(--ch-me-ring);
+}
+
+.ch-status-bar.is-in-check {
+  border-color: var(--danger);
+  background: linear-gradient(90deg, rgba(201, 58, 43, 0.14) 0%, var(--surface) 60%);
+  box-shadow: 0 0 0 3px rgba(201, 58, 43, 0.18), var(--shadow-sm);
+}
+
+.ch-status-bar.is-finished {
+  border-color: var(--gold);
+  background: linear-gradient(90deg, var(--gold-soft) 0%, var(--surface) 62%);
 }
 
 .ch-status-left {
@@ -71,12 +117,12 @@
 .ch-status-dot.is-white {
   background: #FFFDF7;
   border-color: #3A322C;
-  box-shadow: 0 0 0 2px rgba(255, 253, 247, 0.5);
+  box-shadow: 0 0 0 2px rgba(255, 253, 247, 0.42);
 }
 
 .ch-status-dot.is-black {
   background: #241F1C;
-  border-color: #6B625A;
+  border-color: #7A7068;
 }
 
 .ch-status-dot.is-tie {
@@ -99,21 +145,27 @@
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 800;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
 .ch-alert-badge.is-check {
-  background: rgba(201, 58, 43, 0.14);
+  background: rgba(201, 58, 43, 0.16);
   color: var(--danger);
-  border: 1px solid rgba(201, 58, 43, 0.45);
-  animation: ch-badge-pulse 1.1s ease-in-out infinite;
+  border: 1px solid rgba(201, 58, 43, 0.5);
+  animation: ch-badge-pulse 1.05s ease-in-out infinite;
+}
+
+[data-mode="dark"] .ch-alert-badge.is-check {
+  background: rgba(232, 72, 58, 0.24);
+  color: #FF8B80;
+  border-color: rgba(255, 118, 104, 0.55);
 }
 
 .ch-alert-badge.is-mate {
   background: var(--danger);
   color: #fff;
-  box-shadow: 0 0 12px rgba(201, 58, 43, 0.45);
+  box-shadow: 0 0 14px rgba(201, 58, 43, 0.5);
 }
 
 .ch-alert-badge.is-draw {
@@ -124,7 +176,7 @@
 
 @keyframes ch-badge-pulse {
   0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.05); }
+  50% { transform: scale(1.06); }
 }
 
 /* Player Bars + Captured Trays */
@@ -137,19 +189,20 @@
   min-height: 36px;
   padding: 5px 11px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: 12px;
+  box-shadow: var(--shadow-sm);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .ch-player-bar.is-active {
   border-color: var(--gold);
-  box-shadow: 0 0 0 2px rgba(217, 155, 38, 0.2);
+  box-shadow: 0 0 0 2.5px rgba(217, 155, 38, 0.24), var(--shadow-sm);
 }
 
 .ch-player-bar.is-in-check {
   border-color: var(--danger);
-  box-shadow: 0 0 0 2px rgba(201, 58, 43, 0.25);
+  box-shadow: 0 0 0 2.5px rgba(201, 58, 43, 0.28), var(--shadow-sm);
 }
 
 .ch-player-info {
@@ -174,7 +227,7 @@
 
 .ch-color-chip.is-black {
   background: #241F1C;
-  border: 1.5px solid #6E655D;
+  border: 1.5px solid #786E65;
 }
 
 .ch-player-avatar {
@@ -205,6 +258,7 @@
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--surface-soft);
+  border: 1px solid var(--border);
 }
 
 .ch-captured-tray {
@@ -243,6 +297,7 @@
   border-radius: 999px;
   padding: 0 6px;
   line-height: 1.5;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Warm Wooden Board Frame */
@@ -254,13 +309,22 @@
   background: var(--ch-frame-bg);
   border: 2px solid var(--ch-frame-border);
   box-shadow:
-    0 16px 34px rgba(31, 24, 18, 0.28),
+    0 18px 36px rgba(31, 24, 18, 0.28),
     0 4px 10px rgba(31, 24, 18, 0.16),
-    inset 0 2px 3px rgba(255, 242, 224, 0.18),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.35);
+    inset 0 2px 3px rgba(255, 242, 224, 0.2),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.36);
+}
+
+[data-mode="dark"] .ch-board-frame {
+  box-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.52),
+    0 4px 12px rgba(0, 0, 0, 0.32),
+    inset 0 2px 3px rgba(255, 242, 224, 0.08),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.48);
 }
 
 .ch-board {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   grid-template-rows: repeat(8, 1fr);
@@ -268,7 +332,7 @@
   aspect-ratio: 1 / 1;
   border-radius: 6px;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.32);
 }
 
 /* Squares */
@@ -302,57 +366,127 @@
   cursor: pointer;
 }
 
+.ch-sq.is-glide-dest {
+  z-index: 6;
+}
+
 .ch-sq:focus-visible {
   outline: 2.5px solid var(--gold);
   outline-offset: -2.5px;
-  z-index: 4;
+  z-index: 7;
 }
 
-/* Gold last-move highlight */
-.ch-sq.is-last::before {
+/* Clear warm last-move trail (origin -> destination) */
+.ch-sq.is-last-from::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(217, 155, 38, 0.38);
+  background: var(--ch-last-from-light);
+  box-shadow: inset 0 0 0 1.5px rgba(217, 155, 38, 0.38);
   pointer-events: none;
   z-index: 1;
 }
 
-.ch-sq.is-dark.is-last::before {
-  background: rgba(235, 180, 56, 0.42);
+.ch-sq.is-dark.is-last-from::before {
+  background: var(--ch-last-from-dark);
+  box-shadow: inset 0 0 0 1.5px rgba(246, 206, 110, 0.34);
 }
 
-/* Selected square highlight */
+.ch-sq.is-last-from::after {
+  content: '';
+  position: absolute;
+  width: 16%;
+  height: 16%;
+  border-radius: 50%;
+  background: rgba(217, 155, 38, 0.5);
+  box-shadow: 0 0 0 2px rgba(255, 245, 214, 0.35);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ch-sq.is-last-to::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ch-last-to-light);
+  box-shadow: inset 0 0 0 2px rgba(217, 155, 38, 0.62);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ch-sq.is-dark.is-last-to::before {
+  background: var(--ch-last-to-dark);
+  box-shadow: inset 0 0 0 2px rgba(250, 214, 122, 0.62);
+}
+
+/* Selected square highlight harmonized with couple palette */
 .ch-sq.is-selected::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(122, 91, 168, 0.42);
-  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.6);
+  background: color-mix(in srgb, var(--ch-me) 42%, transparent);
+  box-shadow:
+    inset 0 0 0 2.5px rgba(255, 253, 247, 0.78),
+    inset 0 0 12px color-mix(in srgb, var(--ch-me) 36%, transparent);
   pointer-events: none;
   z-index: 2;
 }
 
-/* Check red radial glow */
-.ch-sq.is-check::before {
-  content: '';
+/* Pulsing Red Halo on King in Check */
+.ch-check-halo {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at center, rgba(224, 52, 40, 0.85) 0%, rgba(201, 58, 43, 0.52) 55%, rgba(201, 58, 43, 0.12) 100%);
-  box-shadow: inset 0 0 12px rgba(180, 20, 10, 0.72);
-  pointer-events: none;
   z-index: 2;
-  animation: ch-check-glow 1.2s ease-in-out infinite;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at center,
+    rgba(235, 52, 38, 0.88) 0%,
+    rgba(208, 42, 32, 0.56) 52%,
+    rgba(195, 32, 24, 0.16) 100%
+  );
+  box-shadow: inset 0 0 14px rgba(175, 16, 10, 0.78);
+  animation: ch-check-glow 1.15s ease-in-out infinite;
+}
+
+.ch-check-halo::after {
+  content: '';
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 120, 106, 0.92);
+  box-shadow:
+    0 0 12px rgba(235, 52, 38, 0.85),
+    inset 0 0 8px rgba(255, 155, 140, 0.55);
+  animation: ch-check-ring 1.15s ease-in-out infinite;
+}
+
+.ch-sq.is-check .ch-piece-svg {
+  filter:
+    drop-shadow(0 0 5px rgba(235, 52, 38, 0.65))
+    drop-shadow(0 2px 3px rgba(0, 0, 0, 0.34));
 }
 
 @keyframes ch-check-glow {
-  0%, 100% { opacity: 0.92; }
-  50% { opacity: 0.62; }
+  0%, 100% { opacity: 0.96; }
+  50% { opacity: 0.64; }
+}
+
+@keyframes ch-check-ring {
+  0%, 100% { transform: scale(0.92); opacity: 0.95; }
+  50% { transform: scale(1.06); opacity: 0.45; }
 }
 
 @media (hover: hover) {
   .ch-sq.is-interactive:hover {
     filter: brightness(1.06);
+  }
+
+  .ch-sq.is-hint-dot:hover .ch-dot {
+    transform: scale(1.2);
+  }
+
+  .ch-sq.is-hint-capture:hover .ch-capture-ring {
+    transform: scale(1.04);
   }
 }
 
@@ -364,7 +498,7 @@
   line-height: 1;
   pointer-events: none;
   z-index: 3;
-  opacity: 0.82;
+  opacity: 0.84;
 }
 
 .ch-sq.is-light .ch-coord {
@@ -385,7 +519,7 @@
   right: 3px;
 }
 
-/* Pieces */
+/* Pieces + FLIP Glide Animation */
 .ch-piece-wrap {
   position: relative;
   z-index: 3;
@@ -395,25 +529,103 @@
   width: 88%;
   height: 88%;
   pointer-events: none;
+  will-change: transform;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ch-sq.is-selected .ch-piece-wrap {
-  transform: scale(1.08) translateY(-2px);
+  transform: scale(1.09) translateY(-2.5px);
+}
+
+.ch-piece-wrap.is-gliding {
+  z-index: 6;
+  animation: ch-piece-glide 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ch-piece-wrap.is-gliding.is-promoted {
+  animation: ch-piece-glide-promo 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ch-piece-glide {
+  0% {
+    transform: translate3d(var(--ch-dx, 0px), var(--ch-dy, 0px), 0) scale(1.04);
+  }
+  75% {
+    transform: translate3d(0, -1px, 0) scale(1.02);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ch-piece-glide-promo {
+  0% {
+    transform: translate3d(var(--ch-dx, 0px), var(--ch-dy, 0px), 0) scale(1.02);
+  }
+  65% {
+    transform: translate3d(0, -3px, 0) scale(1.16);
+    filter: drop-shadow(0 0 10px rgba(246, 206, 110, 0.9));
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: none;
+  }
 }
 
 .ch-piece-svg {
   width: 100%;
   height: 100%;
   display: block;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.24));
+  filter: drop-shadow(0 2px 2.5px rgba(0, 0, 0, 0.26));
 }
 
 .ch-piece-svg.is-black {
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.32));
+  filter: drop-shadow(0 2px 2.5px rgba(0, 0, 0, 0.36));
 }
 
-/* Legal Move Dots & Capture Rings */
+[data-mode="dark"] .ch-piece-svg.is-black {
+  filter:
+    drop-shadow(0 0 1px rgba(255, 243, 224, 0.34))
+    drop-shadow(0 3px 4px rgba(0, 0, 0, 0.5));
+}
+
+[data-mode="dark"] .ch-piece-svg.is-white {
+  filter: drop-shadow(0 2px 3.5px rgba(0, 0, 0, 0.42));
+}
+
+/* Subtle Capture Impact Burst */
+.ch-capture-burst {
+  position: absolute;
+  inset: 8%;
+  z-index: 5;
+  border-radius: 50%;
+  pointer-events: none;
+  border: 2.5px solid rgba(255, 214, 120, 0.9);
+  background: radial-gradient(
+    circle,
+    rgba(255, 226, 150, 0.52) 0%,
+    rgba(217, 130, 43, 0.24) 48%,
+    transparent 74%
+  );
+  animation: ch-capture-burst 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ch-capture-burst {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  55% {
+    transform: scale(1.18);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+/* Crisp Legal Move Dots & Capture Corner Rings */
 .ch-dot {
   position: absolute;
   z-index: 4;
@@ -421,16 +633,45 @@
   height: 28%;
   border-radius: 50%;
   background: var(--ch-hint-dot);
+  box-shadow: 0 0 0 2px var(--ch-hint-dot-edge);
   pointer-events: none;
+  transition: transform 0.14s cubic-bezier(0.22, 1.3, 0.36, 1);
+  animation: ch-hint-pop 0.16s cubic-bezier(0.22, 1.35, 0.36, 1);
 }
 
 .ch-capture-ring {
   position: absolute;
   z-index: 4;
-  inset: 5%;
+  inset: 4%;
   border-radius: 50%;
-  border: clamp(3px, 1.1vw, 5px) solid var(--ch-hint-ring);
+  border: clamp(3px, 1vw, 4.5px) solid var(--ch-hint-ring);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 250, 240, 0.32),
+    0 0 0 1px rgba(0, 0, 0, 0.16);
   pointer-events: none;
+  transition: transform 0.14s cubic-bezier(0.22, 1.3, 0.36, 1);
+  animation: ch-hint-pop 0.18s cubic-bezier(0.22, 1.3, 0.36, 1);
+}
+
+.ch-sq.is-hint-capture::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(135deg, var(--ch-hint-ring) 14%, transparent 14.5%) top left,
+    linear-gradient(225deg, var(--ch-hint-ring) 14%, transparent 14.5%) top right,
+    linear-gradient(45deg, var(--ch-hint-ring) 14%, transparent 14.5%) bottom left,
+    linear-gradient(315deg, var(--ch-hint-ring) 14%, transparent 14.5%) bottom right;
+  background-size: 50% 50%;
+  background-repeat: no-repeat;
+  opacity: 0.72;
+}
+
+@keyframes ch-hint-pop {
+  from { transform: scale(0.55); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
 }
 
 /* Pawn Promotion Picker Modal */
@@ -443,7 +684,7 @@
   justify-content: center;
   padding: 16px;
   border-radius: inherit;
-  background: rgba(20, 16, 12, 0.56);
+  background: rgba(20, 16, 12, 0.58);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
@@ -456,9 +697,10 @@
   padding: 16px 18px;
   border-radius: 16px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   box-shadow: var(--shadow-lg);
   width: min(100%, 310px);
+  animation: ch-hint-pop 0.2s cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 .ch-promo-title {
@@ -482,14 +724,14 @@
   gap: 4px;
   padding: 8px 4px;
   border-radius: 12px;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   background: var(--surface-soft);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 0.7rem;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .ch-promo-btn svg {
@@ -502,6 +744,7 @@
   transform: translateY(-2px);
   border-color: var(--gold);
   background: var(--surface);
+  box-shadow: 0 5px 12px rgba(217, 155, 38, 0.22);
   outline: none;
 }
 
@@ -538,8 +781,9 @@
   gap: 4px;
   padding: 8px 12px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: 12px;
+  box-shadow: var(--shadow-sm);
 }
 
 .ch-history-head {
@@ -609,6 +853,10 @@
   font-weight: 800;
 }
 
+[data-mode="dark"] .ch-move-san.is-latest {
+  color: #F6C96E;
+}
+
 /* Resign control */
 .ch-actions {
   display: flex;
@@ -620,7 +868,7 @@
   height: 100%;
   padding: 0 13px;
   border-radius: 12px;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   background: var(--surface);
   color: var(--ink-muted);
   font-family: var(--font-sans);
@@ -634,7 +882,7 @@
 .ch-resign-btn:focus-visible {
   color: var(--danger);
   border-color: rgba(201, 58, 43, 0.45);
-  background: rgba(201, 58, 43, 0.06);
+  background: rgba(201, 58, 43, 0.08);
   outline: none;
 }
 
@@ -645,7 +893,7 @@
   padding: 6px 10px;
   border-radius: 12px;
   background: var(--surface);
-  border: 1px solid rgba(201, 58, 43, 0.45);
+  border: 1.5px solid rgba(201, 58, 43, 0.48);
 }
 
 .ch-resign-prompt {
@@ -697,8 +945,16 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ch-wrap,
   .ch-alert-badge.is-check,
-  .ch-sq.is-check::before {
-    animation: none;
+  .ch-check-halo,
+  .ch-check-halo::after,
+  .ch-piece-wrap.is-gliding,
+  .ch-piece-wrap.is-gliding.is-promoted,
+  .ch-capture-burst,
+  .ch-dot,
+  .ch-capture-ring,
+  .ch-promo-card {
+    animation: none !important;
   }
 }

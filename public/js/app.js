@@ -42,6 +42,7 @@ const state = {
   wheelAngle: 0,
   playlistPicked: [],
   setupGameId: null,
+  setupMode: 'lobby', // 'lobby' | 'rematch'
   lastCelebrateAt: 0,
   lastEndSoundAt: 0,
   victoryDismissed: false,
@@ -109,8 +110,34 @@ function closeAllModals() {
   ['modal-game-setup', 'modal-theme', 'modal-wheel', 'modal-playlist', 'modal-history', 'modal-leave'].forEach((id) => {
     $(id)?.classList.add('hidden');
   });
+  state.setupMode = 'lobby';
   $('emoji-popover')?.classList.add('hidden');
   state.emojiPopoverOpen = false;
+}
+
+function getCurrentGameMeta(r = state.room) {
+  const gid = r?.game?.id || r?.selectedGameId;
+  return gid ? state.gamesById.get(gid) || r?.game?.meta || null : null;
+}
+
+function openGameSetupModal(gameId, mode = 'lobby') {
+  state.setupGameId = gameId;
+  state.setupMode = mode;
+  renderGameSetupModal(gameId, mode);
+  $('modal-game-setup').classList.remove('hidden');
+}
+
+function buildPlaylistStakeHtml(pl, players) {
+  if (!pl || !pl.active || !pl.completed || !pl.stake) return '';
+  const pLeader = pl.wins[0] > pl.wins[1]
+    ? players[0]?.name
+    : pl.wins[1] > pl.wins[0]
+      ? players[1]?.name
+      : null;
+  if (pLeader) {
+    return `🎁 <span>${escapeHtml(pLeader)} wins the stake:</span> <strong>${escapeHtml(pl.stake)}</strong>`;
+  }
+  return `🤝 <span>Game Night tied · Stake rolls over:</span> <strong>${escapeHtml(pl.stake)}</strong>`;
 }
 
 function openChatDrawer() {
@@ -219,10 +246,26 @@ function renderVictoryOverlay() {
     }
   }
 
+  const stakePill = $('victory-stake-pill');
+  const stakeHtml = buildPlaylistStakeHtml(pl, r.players);
+  if (stakePill) {
+    if (stakeHtml) {
+      stakePill.innerHTML = stakeHtml;
+      stakePill.classList.remove('hidden');
+    } else {
+      stakePill.innerHTML = '';
+      stakePill.classList.add('hidden');
+    }
+  }
+
+  const gameMeta = getCurrentGameMeta(r);
+  const hasRules = Array.isArray(gameMeta?.settingSchema) && gameMeta.settingSchema.length > 0;
+
   $('victory-actions').innerHTML = `
     ${playlistBtn}
     <button type="button" class="btn btn-primary btn-lg" id="v-rematch" ${me?.rematchReady ? 'disabled' : ''}>${rematchLabel}</button>
     <div class="victory-actions-row">
+      ${hasRules ? '<button type="button" class="btn btn-soft" id="v-rules">⚙️ Rules</button>' : ''}
       <button type="button" class="btn btn-soft" id="v-see-board">See Board</button>
       <button type="button" class="btn btn-soft" id="v-all-games">All Games</button>
     </div>
@@ -231,6 +274,10 @@ function renderVictoryOverlay() {
   $('v-rematch')?.addEventListener('click', () => {
     audio.pop();
     socket.emit('game:rematch', { code: state.roomCode, token: state.token });
+  });
+  $('v-rules')?.addEventListener('click', () => {
+    audio.click();
+    openGameSetupModal(r.game.id, 'rematch');
   });
   $('v-see-board')?.addEventListener('click', () => {
     state.victoryDismissed = true;
@@ -568,6 +615,7 @@ function performLeaveRoom() {
   state.unreadChat = 0;
   state.lastTurnMine = null;
   state.setupGameId = null;
+  state.setupMode = 'lobby';
   $('modal-game-setup').classList.add('hidden');
   $('invite-preview').classList.add('hidden');
   updateUrl();
@@ -729,10 +777,8 @@ function renderGamesGrid() {
     const id = card.dataset.gameId;
     const openSetup = () => {
       audio.click();
-      state.setupGameId = id;
       socket.emit('game:select', { code: state.roomCode, token: state.token, gameId: id });
-      renderGameSetupModal(id);
-      $('modal-game-setup').classList.remove('hidden');
+      openGameSetupModal(id, 'lobby');
     };
     card.addEventListener('click', (e) => {
       if (e.target.closest('.fav-btn')) return;
@@ -748,20 +794,28 @@ function renderGamesGrid() {
   });
 }
 
-function renderGameSetupModal(gameId) {
+function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
   const meta = state.gamesById.get(gameId);
   if (!meta) return;
+  const isRematch = mode === 'rematch' && state.room?.status === 'finished';
+  const matchesRoomGame = state.room?.selectedGameId === gameId || state.room?.game?.id === gameId;
   const curSettings = {
     ...(meta.defaultSettings || {}),
-    ...(state.room?.selectedGameId === gameId ? state.room?.gameSettings || {} : {}),
+    ...(matchesRoomGame ? state.room?.gameSettings || {} : {}),
   };
   const ready = (state.room?.players?.length || 0) >= 2;
+  const me = state.room?.players?.[state.room?.mySeat];
 
   $('setup-head-title').innerHTML = `
     <div class="game-icon accent-${escapeHtml(meta.accent || 'coral')}">${escapeHtml(meta.icon || '🎮')}</div>
-    <h3>${escapeHtml(meta.name)}</h3>
+    <div>
+      <h3>${escapeHtml(meta.name)}</h3>
+      ${isRematch ? '<div class="setup-mode-sub">Rematch rules · synced live for both players</div>' : ''}
+    </div>
   `;
-  $('setup-desc').textContent = meta.description || meta.tagline || '';
+  $('setup-desc').textContent = isRematch
+    ? 'Adjust the rules for your next round — changes sync immediately for your partner.'
+    : (meta.description || meta.tagline || '');
 
   $('setup-settings').innerHTML = (meta.settingSchema || [])
     .map((field) => {
@@ -793,19 +847,41 @@ function renderGameSetupModal(gameId) {
     });
   });
 
-  $('setup-actions').innerHTML = ready
-    ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
-    : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for partner…</button>`;
+  if (isRematch) {
+    $('setup-actions').innerHTML = me?.rematchReady
+      ? `<button type="button" class="btn btn-primary btn-lg" data-close-setup="1" style="flex:1;">Done</button>`
+      : `
+        <button type="button" class="btn btn-primary btn-lg" id="modal-rematch-btn" style="flex:1;">Save &amp; Rematch →</button>
+        <button type="button" class="btn btn-soft btn-lg" data-close-setup="1">Done</button>
+      `;
 
-  $('modal-start-btn')?.addEventListener('click', () => {
-    audio.pop();
-    $('modal-game-setup').classList.add('hidden');
-    socket.emit('game:start', { code: state.roomCode, token: state.token, gameId }, (res) => {
-      if (!res?.ok && res?.error) showToast(res.error);
+    $('modal-rematch-btn')?.addEventListener('click', () => {
+      audio.pop();
+      state.setupMode = 'lobby';
+      $('modal-game-setup').classList.add('hidden');
+      socket.emit('game:rematch', { code: state.roomCode, token: state.token }, (res) => {
+        if (!res?.ok && res?.error) showToast(res.error);
+      });
     });
-  });
-  $('setup-actions').querySelector('[data-close-setup]')?.addEventListener('click', () => {
-    $('modal-game-setup').classList.add('hidden');
+  } else {
+    $('setup-actions').innerHTML = ready
+      ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
+      : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for partner…</button>`;
+
+    $('modal-start-btn')?.addEventListener('click', () => {
+      audio.pop();
+      $('modal-game-setup').classList.add('hidden');
+      socket.emit('game:start', { code: state.roomCode, token: state.token, gameId }, (res) => {
+        if (!res?.ok && res?.error) showToast(res.error);
+      });
+    });
+  }
+
+  $('setup-actions').querySelectorAll('[data-close-setup]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.setupMode = 'lobby';
+      $('modal-game-setup').classList.add('hidden');
+    });
   });
 }
 
@@ -1108,15 +1184,21 @@ function renderResultBanner() {
     }
   }
 
+  const stakeHtml = buildPlaylistStakeHtml(pl, r.players);
+  const gameMeta = getCurrentGameMeta(r);
+  const hasRules = Array.isArray(gameMeta?.settingSchema) && gameMeta.settingSchema.length > 0;
+
   banner.className = cls;
   banner.innerHTML = `
     <div>
       <h3>${title}</h3>
       <p>${escapeHtml(res.summary || '')}</p>
+      ${stakeHtml ? `<div class="result-stake-pill">${stakeHtml}</div>` : ''}
     </div>
     <div class="result-actions">
       ${extraBtn}
       <button type="button" class="btn btn-primary" id="rematch-btn" ${me?.rematchReady ? 'disabled' : ''}>${rematchLabel}</button>
+      ${hasRules ? '<button type="button" class="btn btn-soft" id="result-rules-btn">⚙️ Rules</button>' : ''}
       <button type="button" class="btn btn-soft" id="result-switch-btn">All Games</button>
     </div>
   `;
@@ -1124,6 +1206,10 @@ function renderResultBanner() {
   $('rematch-btn')?.addEventListener('click', () => {
     audio.pop();
     socket.emit('game:rematch', { code: state.roomCode, token: state.token });
+  });
+  $('result-rules-btn')?.addEventListener('click', () => {
+    audio.click();
+    openGameSetupModal(r.game.id, 'rematch');
   });
   $('result-switch-btn')?.addEventListener('click', () => {
     audio.click();
@@ -1236,9 +1322,7 @@ function renderRoom(lastEvent) {
         </div>
       `;
       $('banner-settings-btn')?.addEventListener('click', () => {
-        state.setupGameId = pickedMeta.id;
-        renderGameSetupModal(pickedMeta.id);
-        $('modal-game-setup').classList.remove('hidden');
+        openGameSetupModal(pickedMeta.id, 'lobby');
       });
       $('banner-play-btn')?.addEventListener('click', () => {
         audio.pop();
@@ -1251,12 +1335,25 @@ function renderRoom(lastEvent) {
     renderFilterPills();
     renderGamesGrid();
 
-    // Keep setup modal synced if open
-    if (state.setupGameId && !$('modal-game-setup').classList.contains('hidden')) {
-      renderGameSetupModal(state.setupGameId);
+    // Keep setup modal synced if open in lobby mode (close stale rematch rules modal)
+    if (state.setupMode === 'rematch') {
+      state.setupMode = 'lobby';
+      $('modal-game-setup').classList.add('hidden');
+    } else if (state.setupGameId && !$('modal-game-setup').classList.contains('hidden')) {
+      renderGameSetupModal(state.setupGameId, 'lobby');
     }
   } else {
-    $('modal-game-setup').classList.add('hidden');
+    const keepRematchRulesOpen =
+      r.status === 'finished' &&
+      state.setupMode === 'rematch' &&
+      state.setupGameId &&
+      !$('modal-game-setup').classList.contains('hidden');
+    if (keepRematchRulesOpen) {
+      renderGameSetupModal(state.setupGameId, 'rematch');
+    } else {
+      state.setupMode = 'lobby';
+      $('modal-game-setup').classList.add('hidden');
+    }
     $('view-lobby').classList.add('hidden');
     $('view-game').classList.remove('hidden');
     renderScoreboardInto($('game-scoreboard-slot'));
@@ -1266,7 +1363,10 @@ function renderRoom(lastEvent) {
     const plBanner = $('playlist-banner');
     if (pl && pl.active) {
       plBanner.classList.remove('hidden');
-      $('playlist-text').textContent = `🏆 Game Night · Game ${Math.min(pl.currentIndex + 1, pl.totalGames)} of ${pl.totalGames} (${pl.wins[0]}–${pl.wins[1]})`;
+      const baseText = `🏆 Game Night · Game ${Math.min(pl.currentIndex + 1, pl.totalGames)} of ${pl.totalGames} (${pl.wins[0]}–${pl.wins[1]})`;
+      $('playlist-text').innerHTML = pl.stake
+        ? `${escapeHtml(baseText)} · <span class="playlist-stake-inline">Stake: ${escapeHtml(pl.stake)}</span>`
+        : escapeHtml(baseText);
     } else {
       plBanner.classList.add('hidden');
     }
@@ -1750,11 +1850,17 @@ function wireUI() {
 
   // Modals close (click ✕, backdrop, or Escape key)
   document.querySelectorAll('[data-close]').forEach((btn) => {
-    btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
+    btn.addEventListener('click', () => {
+      if (btn.dataset.close === 'modal-game-setup') state.setupMode = 'lobby';
+      $(btn.dataset.close).classList.add('hidden');
+    });
   });
   document.querySelectorAll('.modal-backdrop').forEach((bg) => {
     bg.addEventListener('click', (e) => {
-      if (e.target === bg) bg.classList.add('hidden');
+      if (e.target === bg) {
+        if (bg.id === 'modal-game-setup') state.setupMode = 'lobby';
+        bg.classList.add('hidden');
+      }
     });
   });
   document.addEventListener('keydown', (e) => {
@@ -1833,13 +1939,28 @@ function wireUI() {
   $('wheel-play-btn').addEventListener('click', () => {
     if (!state.wheelChosenGameId) return;
     $('modal-wheel').classList.add('hidden');
-    state.setupGameId = state.wheelChosenGameId;
     socket.emit('game:select', { code: state.roomCode, token: state.token, gameId: state.wheelChosenGameId });
-    renderGameSetupModal(state.wheelChosenGameId);
-    $('modal-game-setup').classList.remove('hidden');
+    openGameSetupModal(state.wheelChosenGameId, 'lobby');
   });
 
   // Playlist modal
+  const syncStakeChips = () => {
+    const val = ($('playlist-stake')?.value || '').trim();
+    document.querySelectorAll('#playlist-stake-chips .stake-chip').forEach((chip) => {
+      chip.classList.toggle('active', chip.dataset.stake === val);
+    });
+  };
+  $('playlist-stake')?.addEventListener('input', syncStakeChips);
+  document.querySelectorAll('#playlist-stake-chips .stake-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      audio.click();
+      const input = $('playlist-stake');
+      if (!input) return;
+      input.value = input.value.trim() === chip.dataset.stake ? '' : chip.dataset.stake;
+      syncStakeChips();
+    });
+  });
+
   $('playlist-btn').addEventListener('click', () => {
     if (!state.playlistPicked.length) state.playlistPicked = state.games.slice(0, 3).map((g) => g.id);
     const render = () => {
@@ -1864,11 +1985,13 @@ function wireUI() {
       });
     };
     render();
+    syncStakeChips();
     $('modal-playlist').classList.remove('hidden');
   });
   $('playlist-start-btn').addEventListener('click', () => {
     if (state.playlistPicked.length < 2) return showToast('Pick at least 2 games!');
-    socket.emit('playlist:start', { code: state.roomCode, token: state.token, gameIds: state.playlistPicked }, (res) => {
+    const stake = $('playlist-stake')?.value?.trim() || '';
+    socket.emit('playlist:start', { code: state.roomCode, token: state.token, gameIds: state.playlistPicked, stake }, (res) => {
       if (!res?.ok) return showToast(res?.error || 'Could not start playlist');
       $('modal-playlist').classList.add('hidden');
     });

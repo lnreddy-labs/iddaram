@@ -25,7 +25,29 @@ let currentCtx = null;
 let selectedIdx = null;
 let busy = false;
 let lastBoardSig = null;
+let lastMoveSig = null;
 let lastSoundSig = null;
+let activeAnimTimers = [];
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function clearAnimTimers() {
+  for (const id of activeAnimTimers) {
+    clearTimeout(id);
+  }
+  activeAnimTimers = [];
+}
+
+function scheduleAnimCleanup(fn, ms) {
+  const id = setTimeout(() => {
+    activeAnimTimers = activeAnimTimers.filter((t) => t !== id);
+    fn();
+  }, ms);
+  activeAnimTimers.push(id);
+  return id;
+}
 
 function isMyTurn(state, ctx) {
   return Boolean(state && state.status === 'playing' && state.turnSeat === (ctx?.mySeat ?? 0));
@@ -299,6 +321,91 @@ function syncSelectionVisuals() {
   }
 }
 
+function applyMoveAnimation(btnByCanonical, lastMove) {
+  if (!lastMove || prefersReducedMotion()) return;
+
+  const fromBtn = btnByCanonical[lastMove.from];
+  const toBtn = btnByCanonical[lastMove.to];
+  if (!fromBtn || !toBtn) return;
+
+  const pieceEl = toBtn.querySelector('.ck-piece');
+  if (!pieceEl) return;
+
+  const fromRect = fromBtn.getBoundingClientRect();
+  const toRect = toBtn.getBoundingClientRect();
+  const dx = fromRect.left - toRect.left;
+  const dy = fromRect.top - toRect.top;
+  const isJump =
+    (lastMove.captured !== null && lastMove.captured !== undefined) ||
+    isCaptureTarget(lastMove.from, lastMove.to);
+
+  if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+    pieceEl.classList.remove('is-sliding', 'is-hopping', 'is-landing', 'is-crowned');
+    pieceEl.style.setProperty('--ck-dx', `${dx}px`);
+    pieceEl.style.setProperty('--ck-dy', `${dy}px`);
+    void pieceEl.offsetWidth;
+
+    const animClass = isJump ? 'is-hopping' : 'is-sliding';
+    toBtn.classList.add('is-anim-dest');
+    pieceEl.classList.add(animClass);
+
+    let cleaned = false;
+    const cleanupMove = () => {
+      if (cleaned) return;
+      cleaned = true;
+      toBtn.classList.remove('is-anim-dest');
+      pieceEl.classList.remove(animClass);
+      pieceEl.style.removeProperty('--ck-dx');
+      pieceEl.style.removeProperty('--ck-dy');
+    };
+    pieceEl.addEventListener('animationend', cleanupMove, { once: true });
+    scheduleAnimCleanup(cleanupMove, isJump ? 420 : 320);
+  }
+
+  // Subtle burst on captured square where opponent's piece was jumped
+  if (Number.isInteger(lastMove.captured)) {
+    const capBtn = btnByCanonical[lastMove.captured];
+    if (capBtn) {
+      const capPop = document.createElement('span');
+      capPop.className = 'ck-capture-pop';
+      capPop.setAttribute('aria-hidden', 'true');
+      capBtn.appendChild(capPop);
+      scheduleAnimCleanup(() => {
+        if (capPop.parentNode) capPop.remove();
+      }, 420);
+    }
+  }
+
+  // Golden crown pop-in + halo burst on newly promoted King
+  if (lastMove.promoted) {
+    const triggerCrown = () => {
+      if (!pieceEl.isConnected) return;
+      pieceEl.classList.remove('is-crowned');
+      void pieceEl.offsetWidth;
+      pieceEl.classList.add('is-crowned');
+
+      const crownEl = pieceEl.querySelector('.ck-crown');
+      if (crownEl) {
+        crownEl.classList.remove('is-crown-pop');
+        void crownEl.offsetWidth;
+        crownEl.classList.add('is-crown-pop');
+        scheduleAnimCleanup(() => crownEl.classList.remove('is-crown-pop'), 560);
+      }
+
+      const burst = document.createElement('span');
+      burst.className = 'ck-crown-burst';
+      burst.setAttribute('aria-hidden', 'true');
+      toBtn.appendChild(burst);
+      scheduleAnimCleanup(() => {
+        pieceEl.classList.remove('is-crowned');
+        if (burst.parentNode) burst.remove();
+      }, 620);
+    };
+
+    scheduleAnimCleanup(triggerCrown, isJump ? 210 : 150);
+  }
+}
+
 function render(state, event, ctx) {
   if (!rootEl || !state) return;
   currentState = state;
@@ -306,7 +413,8 @@ function render(state, event, ctx) {
 
   const board = Array.isArray(state.board) ? state.board : [];
   const snap = snapshotBoard(state);
-  const boardChanged = lastBoardSig !== null && lastBoardSig !== snap;
+  const isInitial = lastBoardSig === null;
+  const boardChanged = !isInitial && lastBoardSig !== snap;
   const mySeat = ctx?.mySeat ?? 0;
   const myTurn = isMyTurn(state, ctx);
   const finished = state.status === 'finished';
@@ -318,6 +426,22 @@ function render(state, event, ctx) {
   const forcedCapture = state.forcedCapture !== false;
   const captureAvailable = !finished && myTurn && hasAnyCapture(state);
   const lastMove = state.lastMove || null;
+  const moveSig =
+    lastMove && Number.isInteger(lastMove.from) && Number.isInteger(lastMove.to)
+      ? `${lastMove.from}:${lastMove.to}:${lastMove.seat}:${lastMove.captured ?? ''}:${lastMove.promoted ? 1 : 0}:${snap}`
+      : null;
+
+  const isUndoEvent = event?.type === 'undo';
+  const isMoveEvent = Boolean(event && (event.type === 'move' || event.type === 'capture'));
+  const shouldAnimateMove =
+    !isInitial &&
+    !isUndoEvent &&
+    boardChanged &&
+    Boolean(lastMove) &&
+    Number.isInteger(lastMove.from) &&
+    Number.isInteger(lastMove.to) &&
+    moveSig !== lastMoveSig &&
+    (isMoveEvent || (board[lastMove.from] === null && board[lastMove.to] !== null));
 
   // Auto-select piece during a multi-jump chain; clear stale selection otherwise
   if (!myTurn || finished) {
@@ -329,7 +453,7 @@ function render(state, event, ctx) {
   }
 
   // Trigger audio / haptic feedback once per event
-  if (event && (event.type === 'move' || event.type === 'capture')) {
+  if (isMoveEvent) {
     const evSig = `${event.type}:${event.from}:${event.to}:${event.captured ?? ''}:${event.promoted ? 1 : 0}:${snap}`;
     if (evSig !== lastSoundSig) {
       lastSoundSig = evSig;
@@ -352,6 +476,8 @@ function render(state, event, ctx) {
 
   statusDotEl.className = 'ck-status-dot';
   statusBarEl.classList.toggle('is-chain', !finished && mustFrom !== null);
+  statusBarEl.classList.toggle('is-my-turn', myTurn && !finished);
+  statusBarEl.classList.toggle('is-finished', finished);
 
   if (finished) {
     if (state.isTie) {
@@ -382,6 +508,7 @@ function render(state, event, ctx) {
     }
   }
 
+  rootEl.classList.toggle('ck-me-1', mySeat === 1);
   rootEl.classList.toggle('is-my-turn', myTurn);
   rootEl.classList.toggle('is-finished', finished);
 
@@ -405,11 +532,14 @@ function render(state, event, ctx) {
   }
 
   // Render 8x8 board (auto-oriented so viewer's pieces always start at the bottom)
+  const btnByCanonical = new Array(SIZE * SIZE);
+
   for (let vr = 0; vr < SIZE; vr += 1) {
     for (let vc = 0; vc < SIZE; vc += 1) {
       const slot = vr * SIZE + vc;
       const btn = squareButtons[slot];
       const canonical = visualToCanonical(vr, vc, flip);
+      btnByCanonical[canonical] = btn;
       const r = Math.floor(canonical / SIZE);
       const c = canonical % SIZE;
       const dark = (r + c) % 2 === 1;
@@ -422,6 +552,7 @@ function render(state, event, ctx) {
       btn.classList.add(dark ? 'is-dark' : 'is-light');
       btn.classList.toggle('is-last-from', isLastFrom);
       btn.classList.toggle('is-last-to', isLastTo);
+      btn.classList.toggle('has-piece', Boolean(piece));
 
       const coordLabel = `${FILES[c]}${SIZE - r}`;
       if (piece) {
@@ -450,12 +581,6 @@ function render(state, event, ctx) {
             pieceEl.innerHTML = CROWN_SVG;
           }
           btn.appendChild(pieceEl);
-        }
-
-        if (boardChanged && isLastTo) {
-          pieceEl.classList.remove('is-landing', 'is-crowned');
-          void pieceEl.offsetWidth;
-          pieceEl.classList.add(lastMove?.promoted ? 'is-crowned' : 'is-landing');
         }
       } else if (prevPieceEl) {
         prevPieceEl.remove();
@@ -501,7 +626,12 @@ function render(state, event, ctx) {
   }
 
   lastBoardSig = snap;
+  lastMoveSig = moveSig;
   syncSelectionVisuals();
+
+  if (shouldAnimateMove) {
+    applyMoveAnimation(btnByCanonical, lastMove);
+  }
 }
 
 export default {
@@ -510,7 +640,9 @@ export default {
     selectedIdx = null;
     busy = false;
     lastBoardSig = null;
+    lastMoveSig = null;
     lastSoundSig = null;
+    clearAnimTimers();
     window.addEventListener('keydown', handleKeyDown);
     render(state, null, ctx);
   },
@@ -521,6 +653,7 @@ export default {
 
   unmount() {
     window.removeEventListener('keydown', handleKeyDown);
+    clearAnimTimers();
     rootEl = null;
     statusBarEl = null;
     statusDotEl = null;
@@ -535,6 +668,7 @@ export default {
     selectedIdx = null;
     busy = false;
     lastBoardSig = null;
+    lastMoveSig = null;
     lastSoundSig = null;
   },
 };

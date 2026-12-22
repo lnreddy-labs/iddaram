@@ -23,6 +23,11 @@ function sanitizeAvatar(avatar, fallback = '🦊') {
   return trimmed || fallback;
 }
 
+function sanitizeStake(stake) {
+  if (typeof stake !== 'string') return '';
+  return stake.replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
 function normalizeRoomCode(code) {
   if (typeof code !== 'string') return '';
   return code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, ROOM_CODE_LENGTH);
@@ -236,7 +241,7 @@ class HubRoomManager {
     const auth = this._auth(code, token);
     if (auth.error) return auth;
     const { room } = auth;
-    const targetId = gameId || room.selectedGameId;
+    const targetId = gameId || room.selectedGameId || room.currentGame?.id;
     if (!targetId || !this.registry.has(targetId)) {
       return { error: 'No game selected.' };
     }
@@ -535,7 +540,7 @@ class HubRoomManager {
     return { room };
   }
 
-  startPlaylist(code, token, gameIds) {
+  startPlaylist(code, token, gameIds, stake = '') {
     const auth = this._auth(code, token);
     if (auth.error) return auth;
     const { room } = auth;
@@ -553,6 +558,7 @@ class HubRoomManager {
       currentIndex: 0,
       wins: [0, 0],
       ties: 0,
+      stake: sanitizeStake(stake),
     };
     const started = this.startGame(code, token, valid[0]);
     return started;
@@ -731,6 +737,7 @@ module.exports = {
   HubRoomManager,
   normalizeRoomCode,
   sanitizeName,
+  sanitizeStake,
   DEFAULT_AVATARS,
   TIMER_OPTIONS,
 };
