@@ -6,7 +6,7 @@ Share **one room link** with your partner and hop seamlessly between classic gam
 
 Your standalone [`duo-bingo`](../bingo) repository stays completely untouched.
 
-## Wave 1 Games Included
+## Games Included (14)
 
 - **Duo Bingo** — 5×5 and 9×9 grids, auto-cross on both boards, hidden partner grid, Double BINGO tie detection, and side-by-side end reveal.
 - **Tic-Tac-Toe** — Classic 3×3 plus strategic **Ultimate 9-Board** mode.
@@ -16,6 +16,12 @@ Your standalone [`duo-bingo`](../bingo) repository stays completely untouched.
 - **Word Duel (Wordle 1v1)** — Simultaneous race mode with spoiler-free partner progress, plus **Custom Secret Word** mode.
 - **Rock Paper Scissors** — Classic & **Lizard · Spock**, Best of 3 / 5 / 7 simultaneous reveal.
 - **SOS** — 5×5 to 7×7 grid with diagonal/orthogonal combo detection and bonus turns.
+- **Chess** — Full legal moves, castling, en passant, promotion picker, check/checkmate/stalemate, undo & resign.
+- **Checkers (Draughts)** — 8×8 with multi-jump chains, king promotion & forced-capture toggle.
+- **Othello / Reversi** — 8×8 tabletop with 3D flip animations, valid-move hints & auto-pass.
+- **Mancala (Kalah)** — Wooden board with free-turn landings, opposite-pit captures & sowing animations.
+- **Ludo (2-Player)** — Quick 2-token & Classic 4-token cross board with captures, safe stars & bonus rolls.
+- **Snakes & Ladders** — Illustrated 10×10 serpentine board with wooden ladders, curvy snakes & dice roll FX.
 
 ## Run Locally
 

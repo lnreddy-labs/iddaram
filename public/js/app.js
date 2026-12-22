@@ -11,7 +11,7 @@ import {
 } from './history.js';
 
 const DEFAULT_TITLE = 'Iddaram — Play Games Together';
-const CATEGORIES = ['All', 'Favorites', 'Quick', 'Strategy', 'Word', 'Classic'];
+const CATEGORIES = ['All', 'Favorites', 'Quick', 'Strategy', 'Board', 'Word', 'Classic'];
 
 const socket = io();
 

@@ -1,0 +1,662 @@
+/* Snakes & Ladders plugin styles — cozy storybook aesthetic using Iddaram hub tokens */
+
+.snl-root {
+  --snl-tile-0: #FFF8EC;
+  --snl-tile-1: #EBF5EC;
+  --snl-tile-2: #FCEFE3;
+  --snl-tile-3: #F2EDF8;
+  --snl-tile-stroke: #DFD5C3;
+  --snl-tile-num: #6B6257;
+  --snl-frame-bg: #E9DAC1;
+  --snl-frame-border: #C9B28E;
+  --snl-wood-dark: #7A4B21;
+  --snl-wood-mid: #C88A44;
+  --snl-wood-hi: #F0C485;
+  --snl-start-bg: #E3F2E7;
+  --snl-finish-bg: #FDEEC0;
+
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 620px;
+  margin: 0 auto;
+  font-family: var(--font-sans);
+  color: var(--ink);
+}
+
+[data-mode="dark"] .snl-root {
+  --snl-tile-0: #292D34;
+  --snl-tile-1: #24312C;
+  --snl-tile-2: #312B27;
+  --snl-tile-3: #2C2936;
+  --snl-tile-stroke: #3B404B;
+  --snl-tile-num: #A8A29A;
+  --snl-frame-bg: #202329;
+  --snl-frame-border: #464B58;
+  --snl-wood-dark: #4A2D13;
+  --snl-wood-mid: #B57B3A;
+  --snl-wood-hi: #E6B97A;
+  --snl-start-bg: #23382D;
+  --snl-finish-bg: #40351D;
+}
+
+/* HUD Player Pills */
+.snl-hud {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.snl-player-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  min-width: 0;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.snl-player-pill.seat-1 {
+  justify-content: flex-end;
+}
+
+.snl-player-pill.seat-0.is-active {
+  background: var(--p0-soft);
+  border-color: var(--p0);
+  box-shadow: 0 0 0 3px var(--p0-ring);
+}
+
+.snl-player-pill.seat-1.is-active {
+  background: var(--p1-soft);
+  border-color: var(--p1);
+  box-shadow: 0 0 0 3px var(--p1-ring);
+}
+
+.snl-player-pill.is-winner {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.snl-pill-token {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #fff;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+
+.snl-pill-token.seat-0 {
+  background: var(--p0);
+}
+
+.snl-pill-token.seat-1 {
+  background: var(--p1);
+}
+
+.snl-pill-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.snl-pill-meta.is-right {
+  text-align: right;
+}
+
+.snl-pill-name {
+  font-weight: 700;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.snl-pill-name em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.snl-pill-pos {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.snl-pill-pos strong {
+  color: var(--ink);
+}
+
+.snl-rules-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.snl-rule-chip {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+/* Celebratory Callout Pill */
+.snl-callout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-align: center;
+  min-height: 40px;
+  transition: background 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
+}
+
+.snl-callout.is-ladder {
+  background: var(--sage-soft);
+  border-color: var(--sage);
+  color: var(--sage);
+  animation: snlCalloutPop 0.35s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.snl-callout.is-snake {
+  background: var(--p0-soft);
+  border-color: var(--p0);
+  color: var(--p0-dark);
+  animation: snlCalloutShake 0.4s ease;
+}
+
+.snl-callout.is-overshot {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold-dark);
+}
+
+.snl-callout.is-win {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--ink);
+  box-shadow: 0 6px 18px rgba(217, 155, 38, 0.25);
+  animation: snlCalloutPop 0.4s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.snl-callout.seat-0 {
+  border-color: var(--p0);
+}
+
+.snl-callout.seat-1 {
+  border-color: var(--p1);
+}
+
+.snl-bonus-pill {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #fff;
+}
+
+@keyframes snlCalloutPop {
+  0% { transform: scale(0.92); }
+  65% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+@keyframes snlCalloutShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  55% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+
+/* Cozy Wooden Board Frame & SVG */
+.snl-board-frame {
+  background: var(--snl-frame-bg);
+  border: 3px solid var(--snl-frame-border);
+  border-radius: 20px;
+  padding: 10px 10px 18px;
+  box-shadow: var(--shadow-md);
+}
+
+.snl-board-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: visible;
+}
+
+.snl-board-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* Tiles */
+.snl-tile rect {
+  stroke: var(--snl-tile-stroke);
+  stroke-width: 1.1;
+}
+
+.snl-tile.tone-0 rect { fill: var(--snl-tile-0); }
+.snl-tile.tone-1 rect { fill: var(--snl-tile-1); }
+.snl-tile.tone-2 rect { fill: var(--snl-tile-2); }
+.snl-tile.tone-3 rect { fill: var(--snl-tile-3); }
+
+.snl-tile.is-start rect {
+  fill: var(--snl-start-bg);
+  stroke: var(--sage);
+  stroke-width: 2;
+}
+
+.snl-tile.is-finish rect {
+  fill: var(--snl-finish-bg);
+  stroke: var(--gold);
+  stroke-width: 2.2;
+}
+
+.snl-tile.has-ladder-base rect {
+  stroke: #6AA37A;
+  stroke-width: 1.5;
+}
+
+.snl-tile.has-snake-head rect {
+  stroke: #D67A6E;
+  stroke-width: 1.5;
+}
+
+.snl-tile-num {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 800;
+  fill: var(--snl-tile-num);
+  user-select: none;
+}
+
+.snl-tile.is-finish .snl-tile-num {
+  fill: var(--gold-dark);
+}
+
+[data-mode="dark"] .snl-tile.is-finish .snl-tile-num {
+  fill: var(--gold);
+}
+
+.snl-start-tag {
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  fill: var(--sage);
+  user-select: none;
+}
+
+.snl-finish-crown {
+  font-size: 20px;
+  user-select: none;
+}
+
+/* Illustrated Wooden Ladders */
+.snl-ladder-shadow {
+  stroke: rgba(31, 36, 33, 0.22);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.snl-ladder-rail-outline {
+  stroke: var(--snl-wood-dark);
+  stroke-width: 8.2;
+  stroke-linecap: round;
+}
+
+.snl-ladder-rail {
+  stroke: var(--snl-wood-mid);
+  stroke-width: 4.8;
+  stroke-linecap: round;
+}
+
+.snl-ladder-rail-hi {
+  stroke: var(--snl-wood-hi);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.snl-ladder-rung {
+  stroke: var(--snl-wood-mid);
+  stroke-width: 4.4;
+  stroke-linecap: round;
+}
+
+.snl-ladder-rung-hi {
+  stroke: var(--snl-wood-hi);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+
+/* Illustrated Playful Snakes */
+.snl-snake-shadow {
+  fill: none;
+  stroke: rgba(31, 36, 33, 0.22);
+  stroke-width: 14;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Player Pawns Overlay */
+.snl-pawns-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.snl-pawn {
+  position: absolute;
+  width: clamp(24px, 5.6vw, 36px);
+  height: clamp(24px, 5.6vw, 36px);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(0.85rem, 2.7vw, 1.2rem);
+  font-weight: 800;
+  color: #fff;
+  border: 2.5px solid #fff;
+  box-shadow: 0 5px 12px rgba(20, 24, 22, 0.34);
+  transition: left 0.42s cubic-bezier(0.22, 1.18, 0.36, 1), top 0.42s cubic-bezier(0.22, 1.18, 0.36, 1), transform 0.25s ease, box-shadow 0.25s ease;
+  z-index: 4;
+}
+
+.snl-pawn.seat-0 {
+  background: var(--p0);
+  z-index: 5;
+}
+
+.snl-pawn.seat-1 {
+  background: var(--p1);
+}
+
+.snl-pawn.is-waiting {
+  width: clamp(22px, 4.8vw, 30px);
+  height: clamp(22px, 4.8vw, 30px);
+  font-size: clamp(0.76rem, 2.2vw, 1rem);
+  opacity: 0.94;
+}
+
+.snl-pawn.is-turn {
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.8), 0 0 0 7px var(--gold), 0 6px 16px rgba(20, 24, 22, 0.35);
+  z-index: 6;
+}
+
+.snl-pawn.is-climb {
+  animation: snlPawnBounce 0.45s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+.snl-pawn.is-slide {
+  animation: snlPawnWiggle 0.45s ease;
+}
+
+@keyframes snlPawnBounce {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -62%) scale(1.22); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes snlPawnWiggle {
+  0%, 100% { transform: translate(-50%, -50%) rotate(0deg); }
+  25% { transform: translate(-50%, -50%) rotate(-14deg) scale(0.95); }
+  70% { transform: translate(-50%, -50%) rotate(12deg) scale(0.95); }
+}
+
+/* Dice Roller Controls */
+.snl-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.snl-die-wrap {
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.snl-die-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.snl-die-shadow {
+  fill: rgba(31, 36, 33, 0.16);
+}
+
+.snl-die-face {
+  fill: #FFFDF8;
+  stroke: #D5C8B3;
+  stroke-width: 3.5;
+}
+
+[data-mode="dark"] .snl-die-face {
+  fill: #F4EFE6;
+  stroke: #8A8175;
+}
+
+.snl-die-sheen {
+  fill: rgba(255, 255, 255, 0.65);
+}
+
+.snl-die-pip {
+  fill: #242A27;
+}
+
+.snl-die-q {
+  font-family: var(--font-display);
+  font-size: 46px;
+  font-weight: 800;
+  fill: #8A8175;
+}
+
+.snl-die-svg.is-tumbling {
+  animation: snlDiceTumble 0.36s cubic-bezier(0.22, 1.35, 0.36, 1) infinite;
+}
+
+@keyframes snlDiceTumble {
+  0% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-16deg) scale(1.08); }
+  55% { transform: rotate(18deg) scale(0.96); }
+  80% { transform: rotate(-8deg) scale(1.05); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.snl-roll-btn {
+  flex: 1;
+  max-width: 280px;
+  min-height: 50px;
+  padding: 12px 22px;
+  border-radius: 14px;
+  border: none;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 800;
+  color: #fff;
+  background: var(--sage);
+  box-shadow: 0 6px 16px rgba(78, 139, 99, 0.3);
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.snl-roll-btn.seat-0.is-ready {
+  background: var(--p0);
+  box-shadow: 0 6px 16px var(--p0-ring);
+}
+
+.snl-roll-btn.seat-1.is-ready {
+  background: var(--p1);
+  box-shadow: 0 6px 16px var(--p1-ring);
+}
+
+.snl-roll-btn.is-ready:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+}
+
+.snl-roll-btn.is-ready:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.snl-roll-btn:disabled {
+  background: var(--surface-soft);
+  color: var(--ink-muted);
+  border: 1.5px solid var(--border);
+  box-shadow: none;
+  cursor: default;
+}
+
+/* Compact Roll Feed */
+.snl-feed-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.snl-feed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.snl-feed-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 78px;
+  overflow-y: auto;
+}
+
+.snl-feed-empty {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.snl-feed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.snl-feed-chip.seat-0.is-latest {
+  background: var(--p0-soft);
+  border-color: var(--p0);
+}
+
+.snl-feed-chip.seat-1.is-latest {
+  background: var(--p1-soft);
+  border-color: var(--p1);
+}
+
+.snl-chip-av {
+  font-size: 0.82rem;
+}
+
+.snl-chip-path {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.snl-chip-tag {
+  font-size: 0.76rem;
+}
+
+/* Mobile Responsive Tightening */
+@media (max-width: 520px) {
+  .snl-hud {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .snl-rules-chips {
+    grid-column: 1 / -1;
+    order: 3;
+    flex-direction: row;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .snl-board-frame {
+    padding: 6px 6px 14px;
+    border-radius: 16px;
+  }
+
+  .snl-tile-num {
+    font-size: 14px;
+  }
+
+  .snl-controls {
+    gap: 10px;
+    padding: 8px 10px;
+  }
+
+  .snl-die-wrap {
+    width: 48px;
+    height: 48px;
+  }
+
+  .snl-roll-btn {
+    min-height: 46px;
+    font-size: 0.92rem;
+    padding: 10px 14px;
+  }
+}

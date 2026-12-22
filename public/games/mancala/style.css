@@ -1,0 +1,698 @@
+.mc-wrap {
+  --mc-wood-hi: #cf9658;
+  --mc-wood-mid: #b2753d;
+  --mc-wood-deep: #7f4c24;
+  --mc-wood-rim: #5c3416;
+  --mc-well-top: #5e361a;
+  --mc-well-bot: #8a562a;
+  --mc-well-border: rgba(255, 224, 178, 0.24);
+  --mc-label-ink: rgba(255, 244, 224, 0.9);
+  --mc-badge-bg: #fff8ec;
+  --mc-badge-ink: #3c220f;
+  --mc-badge-border: rgba(92, 52, 22, 0.3);
+
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-mode="dark"] .mc-wrap {
+  --mc-wood-hi: #7c5130;
+  --mc-wood-mid: #5b3820;
+  --mc-wood-deep: #3d2413;
+  --mc-wood-rim: #26160b;
+  --mc-well-top: #26160c;
+  --mc-well-bot: #472b17;
+  --mc-well-border: rgba(235, 194, 138, 0.2);
+  --mc-label-ink: rgba(246, 232, 210, 0.9);
+  --mc-badge-bg: #241911;
+  --mc-badge-ink: #f8e8ce;
+  --mc-badge-border: rgba(217, 155, 38, 0.42);
+}
+
+.mc-wrap.is-sending {
+  cursor: progress;
+}
+
+/* HUD: score pills + status pill */
+.mc-hud {
+  width: 100%;
+  max-width: 680px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-score-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.mc-score-pill.p1 {
+  justify-content: flex-end;
+}
+
+.mc-score-pill.p0.is-active,
+.mc-score-pill.p0.is-winner {
+  border-color: var(--p0);
+  background: var(--p0-soft);
+}
+
+.mc-score-pill.p0.is-active {
+  box-shadow: 0 0 0 4px var(--p0-ring);
+  transform: translateY(-1px);
+}
+
+.mc-score-pill.p1.is-active,
+.mc-score-pill.p1.is-winner {
+  border-color: var(--p1);
+  background: var(--p1-soft);
+}
+
+.mc-score-pill.p1.is-active {
+  box-shadow: 0 0 0 4px var(--p1-ring);
+  transform: translateY(-1px);
+}
+
+.mc-pill-avatar {
+  font-size: 1.05rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.mc-pill-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-pill-score {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mc-score-pill.p0 .mc-pill-score { color: var(--p0-dark); }
+.mc-score-pill.p1 .mc-pill-score { color: var(--p1-dark); }
+[data-mode="dark"] .mc-score-pill.p0 .mc-pill-score { color: var(--p0); }
+[data-mode="dark"] .mc-score-pill.p1 .mc-pill-score { color: var(--p1); }
+
+.mc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.mc-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+}
+
+.mc-status.is-p0 { border-color: var(--p0-ring); color: var(--p0-dark); }
+.mc-status.is-p0 .mc-status-dot { background: var(--p0); animation: mcDotPulse 1.5s ease-in-out infinite; }
+.mc-status.is-p1 { border-color: var(--p1-ring); color: var(--p1-dark); }
+.mc-status.is-p1 .mc-status-dot { background: var(--p1); animation: mcDotPulse 1.5s ease-in-out infinite; }
+[data-mode="dark"] .mc-status.is-p0,
+[data-mode="dark"] .mc-status.is-p1 { color: var(--ink); }
+
+@keyframes mcDotPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.32); opacity: 0.7; }
+}
+
+/* Free Turn / Capture pop banner */
+.mc-banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  border: 1.5px solid transparent;
+  box-shadow: var(--shadow-sm);
+}
+
+.mc-banner.is-hidden {
+  display: none;
+}
+
+.mc-banner.is-free-turn,
+.mc-banner.is-capture,
+.mc-banner.is-sweep {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold-dark);
+}
+
+.mc-banner.is-capture.p0 {
+  background: var(--p0-soft);
+  border-color: var(--p0);
+  color: var(--p0-dark);
+}
+
+.mc-banner.is-capture.p1 {
+  background: var(--p1-soft);
+  border-color: var(--p1);
+  color: var(--p1-dark);
+}
+
+[data-mode="dark"] .mc-banner {
+  color: var(--ink);
+}
+
+.mc-banner.is-pop {
+  animation: mcBannerPop 0.38s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes mcBannerPop {
+  0% { transform: scale(0.8) translateY(5px); opacity: 0; }
+  65% { transform: scale(1.06) translateY(-1px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+/* Outer board card wrapper */
+.mc-board-shell {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.mc-board-host {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+.mc-side-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.mc-side-label.is-mine {
+  color: var(--ink);
+}
+
+/* Sculpted wooden Kalah board */
+.mc-board {
+  width: 100%;
+  padding: 18px 18px 20px;
+  border-radius: 36px;
+  display: grid;
+  grid-template-columns: minmax(76px, 1.05fr) repeat(6, minmax(0, 1fr)) minmax(76px, 1.05fr);
+  grid-template-rows: minmax(100px, 1fr) minmax(100px, 1fr);
+  grid-template-areas:
+    "store-opp opp-0 opp-1 opp-2 opp-3 opp-4 opp-5 store-me"
+    "store-opp me-0  me-1  me-2  me-3  me-4  me-5  store-me";
+  gap: 12px 10px;
+  position: relative;
+  background-color: var(--mc-wood-mid);
+  background-image:
+    repeating-linear-gradient(
+      6deg,
+      rgba(255, 232, 198, 0.06) 0px,
+      rgba(255, 232, 198, 0.06) 2px,
+      rgba(68, 34, 10, 0.05) 2px,
+      rgba(68, 34, 10, 0.05) 7px
+    ),
+    radial-gradient(ellipse at 25% 18%, rgba(255, 224, 178, 0.24), transparent 55%),
+    linear-gradient(175deg, var(--mc-wood-hi) 0%, var(--mc-wood-mid) 54%, var(--mc-wood-deep) 100%);
+  border: 2px solid var(--mc-wood-rim);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 236, 204, 0.34),
+    inset 0 -4px 8px rgba(42, 20, 6, 0.35),
+    0 12px 26px rgba(31, 20, 10, 0.24),
+    0 3px 0 var(--mc-wood-rim);
+}
+
+/* Carved Stores */
+.mc-store {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  position: relative;
+}
+
+.mc-store-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--mc-label-ink);
+  text-shadow: 0 1px 2px rgba(28, 12, 2, 0.55);
+}
+
+.mc-store-avatar {
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+.mc-store-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-store-well {
+  width: 100%;
+  flex: 1;
+  min-height: 164px;
+  border-radius: 999px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, var(--mc-well-top) 0%, var(--mc-well-bot) 100%);
+  border: 1.5px solid var(--mc-well-border);
+  box-shadow:
+    inset 0 8px 16px rgba(24, 10, 2, 0.56),
+    inset 0 -3px 6px rgba(255, 218, 168, 0.14),
+    0 1px 0 rgba(255, 232, 198, 0.2);
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.mc-store.is-turn-side .mc-store-well {
+  border-color: rgba(255, 212, 118, 0.65);
+}
+
+.mc-store-count {
+  position: relative;
+  z-index: 3;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--mc-badge-bg);
+  color: var(--mc-badge-ink);
+  border: 1.5px solid var(--mc-badge-border);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+
+/* Carved Pits */
+.mc-pit {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 50%;
+  position: relative;
+  min-width: 0;
+}
+
+.mc-pit-well {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  max-width: 96px;
+  border-radius: 50%;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 62%, var(--mc-well-bot) 0%, var(--mc-well-top) 78%);
+  border: 1.5px solid var(--mc-well-border);
+  box-shadow:
+    inset 0 7px 14px rgba(24, 10, 2, 0.56),
+    inset 0 -2px 5px rgba(255, 224, 178, 0.14),
+    0 1px 0 rgba(255, 232, 198, 0.22);
+  transition: transform 0.16s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.mc-pit.is-playable {
+  cursor: pointer;
+}
+
+.mc-pit.is-playable .mc-pit-well {
+  border-color: rgba(255, 232, 178, 0.55);
+}
+
+@media (hover: hover) {
+  .mc-pit.is-playable:hover .mc-pit-well {
+    transform: translateY(-3px) scale(1.04);
+    border-color: #ffd67a;
+    box-shadow:
+      inset 0 5px 12px rgba(24, 10, 2, 0.5),
+      0 0 0 4px rgba(255, 214, 122, 0.38),
+      0 8px 16px rgba(28, 12, 2, 0.34);
+  }
+}
+
+.mc-pit.is-playable:focus-visible .mc-pit-well {
+  border-color: #ffd67a;
+  box-shadow:
+    inset 0 5px 12px rgba(24, 10, 2, 0.5),
+    0 0 0 4px rgba(255, 214, 122, 0.58);
+}
+
+.mc-pit.is-playable:active .mc-pit-well {
+  transform: scale(0.96);
+}
+
+/* Crisp numeric badge on every pit */
+.mc-pit-badge {
+  position: relative;
+  z-index: 3;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1;
+  background: var(--mc-badge-bg);
+  color: var(--mc-badge-ink);
+  border: 1.5px solid var(--mc-badge-border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+}
+
+.mc-pit.is-empty .mc-pit-badge {
+  opacity: 0.55;
+}
+
+/* Pebbles / seed clusters */
+.mc-pebbles-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.mc-pebble {
+  position: absolute;
+  width: 15px;
+  height: 12px;
+  margin-left: -7.5px;
+  margin-top: -6px;
+  border-radius: 52% 48% 46% 54% / 58% 44% 56% 42%;
+  transform: rotate(var(--peb-rot, 0deg));
+  box-shadow:
+    inset -2px -2px 3px rgba(0, 0, 0, 0.3),
+    inset 2px 2px 3px rgba(255, 255, 255, 0.45),
+    0 2px 3px rgba(16, 8, 2, 0.45);
+}
+
+.mc-store-well .mc-pebble {
+  width: 14px;
+  height: 11px;
+  margin-left: -7px;
+  margin-top: -5.5px;
+}
+
+.pebble-coral { background: radial-gradient(circle at 32% 30%, #ff9b87, #e05a47 58%, #9e3222); }
+.pebble-teal  { background: radial-gradient(circle at 32% 30%, #86dbd4, #2a9089 58%, #16544f); }
+.pebble-amber { background: radial-gradient(circle at 32% 30%, #ffe18e, #d99b26 58%, #8f5c0d); }
+.pebble-sage  { background: radial-gradient(circle at 32% 30%, #a5ddb4, #4e8b63 58%, #285639); }
+.pebble-plum  { background: radial-gradient(circle at 32% 30%, #cbb4ee, #7a5ba8 58%, #48306d); }
+.pebble-pearl { background: radial-gradient(circle at 32% 30%, #ffffff, #dfd4c2 60%, #9b8c78); }
+.pebble-clay  { background: radial-gradient(circle at 32% 30%, #f0b796, #c66f42 58%, #7d3c1b); }
+.pebble-sky   { background: radial-gradient(circle at 32% 30%, #a8d8ff, #3d83c6 58%, #1f4f80); }
+
+/* Hover preview path highlights */
+.mc-pit.is-preview-path .mc-pit-well,
+.mc-store.is-preview-path .mc-store-well {
+  border-color: rgba(255, 226, 138, 0.85);
+  box-shadow:
+    inset 0 5px 12px rgba(24, 10, 2, 0.44),
+    0 0 0 3px rgba(255, 214, 102, 0.4);
+}
+
+.mc-pit.is-preview-land .mc-pit-well,
+.mc-store.is-preview-land .mc-store-well {
+  border-color: #ffe285;
+  box-shadow:
+    inset 0 5px 12px rgba(24, 10, 2, 0.42),
+    0 0 0 5px rgba(255, 214, 102, 0.68);
+}
+
+.mc-pit.is-preview-capture .mc-pit-well,
+.mc-pit.is-preview-opp .mc-pit-well {
+  border-color: #ff9c7a;
+  box-shadow:
+    inset 0 5px 12px rgba(24, 10, 2, 0.4),
+    0 0 0 5px rgba(255, 128, 92, 0.68);
+}
+
+.mc-store.is-preview-free .mc-store-well {
+  border-color: #ffe891;
+  box-shadow:
+    inset 0 5px 14px rgba(24, 10, 2, 0.42),
+    0 0 0 6px rgba(255, 212, 92, 0.78),
+    0 0 22px rgba(255, 200, 62, 0.55);
+}
+
+/* Last-move highlights & staggered sowing pulse */
+.mc-pit.is-last-land .mc-pit-well,
+.mc-store.is-last-land .mc-store-well {
+  border-color: rgba(255, 226, 148, 0.85);
+}
+
+.mc-pit.is-captured-opp .mc-pit-well,
+.mc-pit.is-captured-from .mc-pit-well {
+  box-shadow:
+    inset 0 7px 14px rgba(24, 10, 2, 0.56),
+    0 0 0 3px rgba(255, 152, 92, 0.55);
+}
+
+.mc-store.is-captured-into .mc-store-well {
+  animation: mcStoreGlow 0.55s ease;
+}
+
+.mc-pit.is-sown-step .mc-pit-well,
+.mc-store.is-sown-step .mc-store-well {
+  animation: mcSowPulse 0.42s ease var(--step-delay, 0ms) both;
+}
+
+@keyframes mcSowPulse {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.07);
+    border-color: #ffe89e;
+    box-shadow:
+      inset 0 4px 10px rgba(24, 10, 2, 0.35),
+      0 0 0 5px rgba(255, 224, 130, 0.72),
+      0 0 18px rgba(255, 205, 86, 0.5);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes mcStoreGlow {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
+}
+
+/* Live preview bar */
+.mc-preview {
+  min-height: 28px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  text-align: center;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.mc-preview.is-active {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+.mc-preview.is-free,
+.mc-preview.is-capture {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold-dark);
+}
+
+[data-mode="dark"] .mc-preview.is-free,
+[data-mode="dark"] .mc-preview.is-capture {
+  color: var(--ink);
+}
+
+/* Footer progress */
+.mc-footer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.mc-progress-wrap {
+  width: 100%;
+  max-width: 380px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  justify-content: space-between;
+}
+
+.mc-progress-p0 {
+  height: 100%;
+  background: var(--p0);
+  transition: width 0.3s ease;
+}
+
+.mc-progress-p1 {
+  height: 100%;
+  background: var(--p1);
+  transition: width 0.3s ease;
+}
+
+.mc-progress-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+/* Responsive tablet squeeze */
+@media (max-width: 680px) {
+  .mc-board {
+    padding: 14px 12px 16px;
+    border-radius: 28px;
+    gap: 10px 7px;
+    grid-template-columns: minmax(60px, 0.95fr) repeat(6, minmax(0, 1fr)) minmax(60px, 0.95fr);
+    grid-template-rows: minmax(76px, 1fr) minmax(76px, 1fr);
+  }
+
+  .mc-store-well {
+    min-height: 132px;
+  }
+
+  .mc-pebble {
+    width: 12px;
+    height: 10px;
+    margin-left: -6px;
+    margin-top: -5px;
+  }
+
+  .mc-store-count {
+    min-width: 32px;
+    height: 32px;
+    font-size: 1.15rem;
+  }
+}
+
+/* Vertical compact Kalah layout on narrow mobile screens (exact counter-clockwise flow!) */
+@media (max-width: 520px) {
+  .mc-hud {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .mc-status {
+    grid-column: 1 / -1;
+    order: -1;
+    justify-self: center;
+  }
+
+  .mc-score-pill {
+    padding: 7px 10px;
+    gap: 6px;
+  }
+
+  .mc-pill-name {
+    font-size: 0.78rem;
+  }
+
+  .mc-board {
+    max-width: 310px;
+    padding: 14px;
+    border-radius: 30px;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto repeat(6, minmax(56px, 1fr)) auto;
+    grid-template-areas:
+      "store-opp store-opp"
+      "opp-0     me-0"
+      "opp-1     me-1"
+      "opp-2     me-2"
+      "opp-3     me-3"
+      "opp-4     me-4"
+      "opp-5     me-5"
+      "store-me  store-me";
+    gap: 8px 16px;
+  }
+
+  .mc-store-well {
+    min-height: 58px;
+    border-radius: 999px;
+  }
+
+  .mc-pit-well {
+    max-width: 72px;
+    aspect-ratio: 1.15 / 1;
+  }
+
+  .mc-pebble {
+    width: 11px;
+    height: 9px;
+    margin-left: -5.5px;
+    margin-top: -4.5px;
+  }
+}

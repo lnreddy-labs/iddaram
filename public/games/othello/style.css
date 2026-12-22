@@ -1,0 +1,634 @@
+/* Othello / Reversi — Iddaram Hub Plugin */
+
+.oth-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Status Bar */
+.oth-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(100%, 504px);
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.oth-status-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.oth-status-dot {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  border: 2px solid transparent;
+  box-shadow: inset 0 -2px 4px rgba(0, 0, 0, 0.25);
+}
+
+.oth-status-dot.is-dark {
+  background: radial-gradient(circle at 32% 28%, #525964 0%, #23272e 55%, #111418 100%);
+  box-shadow: 0 0 0 2px rgba(42, 123, 118, 0.22), inset 0 -2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.oth-status-dot.is-light {
+  background: radial-gradient(circle at 32% 28%, #ffffff 0%, #f1ede3 60%, #d4ccc0 100%);
+  border-color: rgba(31, 36, 33, 0.2);
+  box-shadow: 0 0 0 2px rgba(42, 123, 118, 0.16), inset 0 -2px 4px rgba(0, 0, 0, 0.12);
+}
+
+.oth-status-dot.seat-0.is-dark,
+.oth-status-dot.seat-0.is-light {
+  box-shadow: 0 0 0 2.5px var(--p0-ring), inset 0 -2px 4px rgba(0, 0, 0, 0.22);
+}
+
+.oth-status-dot.seat-1.is-dark,
+.oth-status-dot.seat-1.is-light {
+  box-shadow: 0 0 0 2.5px var(--p1-ring), inset 0 -2px 4px rgba(0, 0, 0, 0.22);
+}
+
+.oth-status-dot.is-tie {
+  background: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft);
+}
+
+.oth-status-text {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oth-mode-badge {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--teal-soft);
+  color: var(--teal-dark);
+  border: 1px solid var(--teal-ring);
+}
+
+.oth-mode-badge.is-no-hints {
+  background: var(--surface-soft);
+  color: var(--ink-muted);
+  border-color: var(--border);
+}
+
+/* Auto-pass banner */
+.oth-pass-banner {
+  display: none;
+  width: min(100%, 504px);
+  padding: 7px 12px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--gold-dark);
+  background: var(--gold-soft);
+  border: 1px solid rgba(217, 155, 38, 0.34);
+  animation: oth-banner-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-mode="dark"] .oth-pass-banner {
+  color: #f3c86b;
+  border-color: rgba(243, 200, 107, 0.3);
+}
+
+.oth-pass-banner.is-visible {
+  display: block;
+}
+
+@keyframes oth-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Tug-of-War Territory Progress Bar */
+.oth-territory {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, 504px);
+  padding: 9px 14px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.oth-territory-labels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.oth-score-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.oth-score-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+
+.oth-score-count {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.6ch;
+}
+
+.oth-score-side.is-seat-1 .oth-score-count {
+  text-align: right;
+}
+
+.oth-mini-disc {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+}
+
+.oth-mini-disc.is-dark {
+  background: radial-gradient(circle at 32% 28%, #59606c 0%, #1d2128 65%, #0e1014 100%);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.oth-mini-disc.is-light {
+  background: radial-gradient(circle at 32% 28%, #ffffff 0%, #ece6d9 68%, #cfc6b5 100%);
+  border-color: rgba(31, 36, 33, 0.26);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.oth-tug-track {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-soft);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.oth-tug-fill {
+  height: 100%;
+  width: 50%;
+  transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease;
+}
+
+.oth-tug-fill.is-seat-0 {
+  background: linear-gradient(90deg, var(--p0-dark), var(--p0));
+}
+
+.oth-tug-fill.is-seat-1 {
+  background: linear-gradient(90deg, var(--p1), var(--p1-dark));
+}
+
+.oth-tug-fill.is-leading {
+  filter: brightness(1.06);
+}
+
+.oth-tug-midline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+/* Board Stage & Lush Tabletop Frame */
+.oth-stage {
+  width: min(100%, 504px);
+}
+
+.oth-frame {
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(14px, 3.4vw, 20px) 1fr;
+  grid-template-rows: clamp(14px, 3.4vw, 20px) 1fr;
+  gap: 2px;
+  padding: clamp(6px, 2vw, 14px) clamp(10px, 2.4vw, 16px) clamp(12px, 2.6vw, 18px) clamp(6px, 1.8vw, 10px);
+  border-radius: clamp(16px, 3.2vw, 24px);
+  background: linear-gradient(160deg, #355245 0%, #243b31 56%, #192b24 100%);
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 18px 36px rgba(18, 36, 28, 0.28),
+    0 4px 12px rgba(18, 36, 28, 0.18),
+    inset 0 2px 3px rgba(255, 255, 255, 0.14),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.32);
+}
+
+[data-mode="dark"] .oth-frame {
+  background: linear-gradient(160deg, #2b3f36 0%, #1d2c26 58%, #131e1a 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 20px 46px rgba(0, 0, 0, 0.56),
+    inset 0 2px 3px rgba(255, 255, 255, 0.08),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.45);
+}
+
+.oth-coords-top {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  align-items: center;
+  justify-items: center;
+  font-size: clamp(0.56rem, 1.8vw, 0.7rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(232, 242, 234, 0.68);
+}
+
+.oth-coords-left {
+  grid-column: 1;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: repeat(8, 1fr);
+  align-items: center;
+  justify-items: center;
+  font-size: clamp(0.56rem, 1.8vw, 0.7rem);
+  font-weight: 700;
+  color: rgba(232, 242, 234, 0.68);
+}
+
+/* 8x8 Cozy Felt Board */
+.oth-board {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: clamp(8px, 1.8vw, 12px);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 42%, #4a8c66 0%, #377252 62%, #295941 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(17, 36, 26, 0.55),
+    inset 0 6px 18px rgba(0, 0, 0, 0.24);
+  gap: 1.5px;
+  padding: 1.5px;
+}
+
+[data-mode="dark"] .oth-board {
+  background:
+    radial-gradient(circle at 50% 42%, #3a6e52 0%, #2a553e 64%, #1f4130 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(10, 22, 16, 0.75),
+    inset 0 6px 20px rgba(0, 0, 0, 0.36);
+}
+
+/* Individual Felt Cell */
+.oth-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 1px rgba(17, 38, 27, 0.32);
+  cursor: pointer;
+  touch-action: manipulation;
+  perspective: 520px;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.oth-cell:disabled {
+  cursor: default;
+}
+
+.oth-cell:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+  z-index: 4;
+}
+
+.oth-cell.is-last-cell {
+  background: rgba(255, 232, 163, 0.14);
+}
+
+.oth-cell.is-preview-flip {
+  background: rgba(255, 240, 178, 0.24);
+  box-shadow: inset 0 0 0 2px rgba(247, 207, 106, 0.85);
+}
+
+.oth-cell.is-hover-valid:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* Classic board star-point dots */
+.oth-star-dot {
+  position: absolute;
+  right: -3.5px;
+  bottom: -3.5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(16, 36, 26, 0.58);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Valid Move Hint Dot */
+.oth-hint-dot {
+  position: absolute;
+  width: 26%;
+  height: 26%;
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease, background-color 0.18s ease;
+  z-index: 1;
+}
+
+.oth-cell.is-valid .oth-hint-dot {
+  opacity: 0.62;
+  transform: scale(1);
+}
+
+.oth-hint-dot.is-dark {
+  background: rgba(20, 24, 29, 0.55);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
+.oth-hint-dot.is-light {
+  background: rgba(255, 251, 240, 0.72);
+  box-shadow: 0 0 0 2px rgba(17, 36, 26, 0.24);
+}
+
+@media (hover: hover) {
+  .oth-cell.is-valid.is-hover-valid .oth-hint-dot {
+    opacity: 0.9;
+    transform: scale(1.75);
+  }
+}
+
+/* Hover flip count badge (+N) */
+.oth-flip-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  font-size: clamp(0.54rem, 1.5vw, 0.66rem);
+  font-weight: 800;
+  line-height: 1.25;
+  color: #1f2421;
+  background: #f7cf6a;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  transform: scale(0.75) translateY(2px);
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 6;
+}
+
+.oth-flip-badge.is-visible {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+/* 3D Tactile Disc */
+.oth-disc {
+  position: relative;
+  width: 82%;
+  height: 82%;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 0.18s ease;
+  transform-style: preserve-3d;
+}
+
+.oth-disc.is-empty {
+  opacity: 0;
+}
+
+.oth-disc-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg);
+}
+
+.oth-disc-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.oth-disc-front {
+  transform: rotateY(0deg);
+}
+
+.oth-disc-back {
+  transform: rotateY(180deg);
+}
+
+/* Obsidian (Dark) Disc Face */
+.oth-disc-face.is-dark {
+  background:
+    radial-gradient(circle at 31% 25%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.04) 36%, transparent 56%),
+    linear-gradient(155deg, #3a404a 0%, #1f2329 52%, #101317 100%);
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.42),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.65),
+    inset 0 2px 3px rgba(255, 255, 255, 0.2);
+}
+
+/* Ivory (Light) Disc Face */
+.oth-disc-face.is-light {
+  background:
+    radial-gradient(circle at 30% 24%, #ffffff 0%, rgba(255, 255, 255, 0.55) 36%, transparent 58%),
+    linear-gradient(155deg, #fdfbf6 0%, #efe9dc 58%, #d4cab7 100%);
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.34),
+    inset 0 -3px 5px rgba(107, 94, 72, 0.28),
+    inset 0 2px 3px rgba(255, 255, 255, 0.92);
+}
+
+/* Subtle embossed inner rim on discs */
+.oth-disc-face::before {
+  content: '';
+  position: absolute;
+  inset: 13%;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+.oth-disc-face.is-light::before {
+  border-color: rgba(31, 36, 33, 0.1);
+}
+
+/* Center dot for most recently placed disc */
+.oth-disc.is-last::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22%;
+  height: 22%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) translateZ(2px);
+  background: var(--gold);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* Place pop animation */
+.oth-disc.is-placing {
+  animation: oth-place-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes oth-place-pop {
+  0% {
+    transform: scale(0.45) translateY(-10px);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.07) translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+/* Dramatic 3D Flip Animation */
+.oth-disc.is-flipping .oth-disc-inner {
+  animation: oth-flip-3d 0.52s cubic-bezier(0.32, 0.08, 0.25, 1) var(--flip-delay, 0ms) both;
+}
+
+@keyframes oth-flip-3d {
+  0% {
+    transform: rotateY(180deg) scale(1) translateZ(0);
+  }
+  42% {
+    transform: rotateY(90deg) scale(1.18) translateZ(16px);
+  }
+  78% {
+    transform: rotateY(-10deg) scale(1.04) translateZ(4px);
+  }
+  100% {
+    transform: rotateY(0deg) scale(1) translateZ(0);
+  }
+}
+
+/* Soft glow during preview flip */
+.oth-cell.is-preview-flip .oth-disc {
+  filter: brightness(1.08);
+  transform: scale(0.95);
+}
+
+/* Mobile Responsive Polish */
+@media (max-width: 420px) {
+  .oth-wrap {
+    gap: 9px;
+  }
+
+  .oth-status-bar {
+    padding: 8px 11px;
+  }
+
+  .oth-status-text {
+    font-size: 0.82rem;
+  }
+
+  .oth-territory {
+    padding: 8px 11px 9px;
+  }
+
+  .oth-score-name {
+    font-size: 0.76rem;
+    max-width: 105px;
+  }
+
+  .oth-score-count {
+    font-size: 0.96rem;
+  }
+
+  .oth-frame {
+    padding: 6px 8px 10px 4px;
+    border-radius: 14px;
+  }
+
+  .oth-star-dot {
+    width: 4.5px;
+    height: 4.5px;
+    right: -2.75px;
+    bottom: -2.75px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oth-disc.is-placing,
+  .oth-disc.is-flipping .oth-disc-inner,
+  .oth-pass-banner {
+    animation: none;
+  }
+
+  .oth-tug-fill {
+    transition: none;
+  }
+}
