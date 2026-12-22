@@ -1,5 +1,6 @@
 import { audio, haptics } from './audio.js';
 import { launchConfetti } from './confetti.js';
+import { VoiceChat, formatVoiceTime } from './voice.js';
 import {
   loadPrefs,
   savePrefs,
@@ -44,6 +45,7 @@ const state = {
   victoryDismissed: false,
   victoryTimer: null,
   lastRoundKey: null,
+  voice: { status: 'idle', muted: false, partnerMuted: false, localSpeaking: false, partnerSpeaking: false, callerName: '', elapsedSec: 0 },
 };
 
 state.myAvatar = state.prefs.avatar || '🦊';
@@ -378,8 +380,77 @@ function createRoomWithGame(preferredGameId = '') {
   });
 }
 
+function renderVoiceUI() {
+  const v = state.voice;
+  const startBtn = $('voice-start-btn');
+  const icon = $('voice-btn-icon');
+  const label = $('voice-btn-label');
+  const muteBtn = $('voice-mute-btn');
+  const hangupBtn = $('voice-hangup-btn');
+  const inviteBar = $('voice-invite-bar');
+  if (!startBtn) return;
+
+  startBtn.className = 'voice-toggle-btn';
+  if (v.status === 'idle') {
+    icon.textContent = '🎙️';
+    label.textContent = 'Voice';
+    muteBtn.classList.add('hidden');
+    hangupBtn.classList.add('hidden');
+    inviteBar.classList.add('hidden');
+  } else if (v.status === 'calling') {
+    startBtn.classList.add('is-calling');
+    icon.textContent = '📞';
+    label.textContent = 'Calling…';
+    muteBtn.classList.add('hidden');
+    hangupBtn.classList.remove('hidden');
+    inviteBar.classList.add('hidden');
+  } else if (v.status === 'ringing') {
+    startBtn.classList.add('is-calling');
+    icon.textContent = '📞';
+    label.textContent = 'Join';
+    muteBtn.classList.add('hidden');
+    hangupBtn.classList.add('hidden');
+    $('voice-invite-text').textContent = `📞 ${v.callerName || 'Partner'} started voice chat`;
+    inviteBar.classList.remove('hidden');
+  } else if (v.status === 'connecting') {
+    startBtn.classList.add('is-connecting');
+    icon.textContent = '🎙️';
+    label.textContent = 'Joining…';
+    muteBtn.classList.remove('hidden');
+    hangupBtn.classList.remove('hidden');
+    inviteBar.classList.add('hidden');
+  } else if (v.status === 'connected') {
+    startBtn.classList.add('is-connected');
+    if (v.localSpeaking || v.partnerSpeaking) startBtn.classList.add('is-speaking');
+    icon.textContent = '🟢';
+    label.textContent = formatVoiceTime(v.elapsedSec);
+    muteBtn.classList.remove('hidden');
+    muteBtn.classList.toggle('is-muted', v.muted);
+    muteBtn.textContent = v.muted ? '🔇' : '🎤';
+    hangupBtn.classList.remove('hidden');
+    inviteBar.classList.add('hidden');
+  }
+
+  // Update speaking rings & muted indicator on scoreboard avatars
+  if (state.room) {
+    renderScoreboardInto(state.room.status === 'lobby' ? $('scoreboard-slot') : $('game-scoreboard-slot'));
+  }
+}
+
+const voiceChat = new VoiceChat({
+  socket,
+  audioEl: $('voice-remote-audio'),
+  onChange: (snap) => {
+    state.voice = snap;
+    renderVoiceUI();
+  },
+  onToast: showToast,
+  onChime: () => audio.turnPing(),
+});
+
 // Clean Leave Room (notifies server, clears token, resets URL)
 function performLeaveRoom() {
+  voiceChat.hangup(true);
   const code = state.roomCode;
   const token = state.token;
   $('modal-leave').classList.add('hidden');
@@ -434,22 +505,28 @@ function renderScoreboardInto(el) {
     return p.connected ? 'Online' : 'Reconnecting…';
   };
 
-  const playerBlock = (p, cls) => `
+  const playerBlock = (p, cls) => {
+    const isMe = r.mySeat === p.seat;
+    const isSpeaking = state.voice.status === 'connected' && (isMe ? state.voice.localSpeaking : state.voice.partnerSpeaking);
+    const isMicMuted = state.voice.status === 'connected' && (isMe ? state.voice.muted : state.voice.partnerMuted);
+    return `
     <div class="score-player ${cls} ${turnSeat === p.seat ? 'is-turn' : ''}">
-      <div class="score-avatar">
+      <div class="score-avatar${isSpeaking ? ' is-speaking' : ''}">
         ${escapeHtml(p.avatar)}
+        ${isMicMuted ? '<span class="mic-muted-badge" title="Mic muted">🔇</span>' : ''}
         ${leader === p.seat && r.score.gamesPlayed > 0 ? '<span class="crown-badge">👑</span>' : ''}
         ${r.players[p.seat] ? `<span class="conn-dot ${p.connected ? '' : 'offline'}"></span>` : ''}
       </div>
       <div style="min-width:0;">
         <div class="score-name">
           ${escapeHtml(p.name)}
-          ${r.mySeat === p.seat ? '<span class="you-tag">you</span>' : ''}
+          ${isMe ? '<span class="you-tag">you</span>' : ''}
         </div>
         <div style="font-size:0.74rem;color:var(--ink-soft);font-weight:600;">${statusText(p)}</div>
       </div>
     </div>
   `;
+  };
 
   el.innerHTML = `
     <div class="scoreboard-bar">
@@ -1407,6 +1484,18 @@ function wireUI() {
       $('chat-input').focus();
     }
   });
+
+  // Live Voice Chat buttons
+  $('voice-start-btn').addEventListener('click', () => {
+    audio.click();
+    if (state.voice.status === 'idle') voiceChat.startCall();
+    else if (state.voice.status === 'ringing') voiceChat.acceptCall();
+    else if (state.voice.status === 'connected') voiceChat.toggleMute();
+  });
+  $('voice-accept-btn').addEventListener('click', () => { audio.pop(); voiceChat.acceptCall(); });
+  $('voice-decline-btn').addEventListener('click', () => { audio.click(); voiceChat.declineCall(); });
+  $('voice-mute-btn').addEventListener('click', () => { audio.click(); voiceChat.toggleMute(); });
+  $('voice-hangup-btn').addEventListener('click', () => { audio.click(); voiceChat.hangup(true); });
   $('chat-close-btn').addEventListener('click', () => {
     state.chatOpen = false;
     $('chat-drawer').classList.add('hidden');

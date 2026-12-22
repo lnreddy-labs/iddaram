@@ -769,6 +769,102 @@ button { cursor: pointer; }
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* Live Voice Chat Controls */
+.voice-toggle-btn {
+  padding: 0 12px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.voice-toggle-btn.is-calling,
+.voice-toggle-btn.is-connecting {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold-dark);
+}
+[data-mode="dark"] .voice-toggle-btn.is-calling,
+[data-mode="dark"] .voice-toggle-btn.is-connecting { color: #F6C96E; }
+.voice-toggle-btn.is-connected {
+  background: rgba(47, 158, 102, 0.14);
+  border-color: var(--green);
+  color: var(--green);
+}
+.voice-toggle-btn.is-speaking {
+  box-shadow: 0 0 0 4px rgba(47, 158, 102, 0.32);
+}
+
+.voice-mini-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.voice-mini-btn.is-muted {
+  border-color: var(--amber);
+  background: var(--gold-soft);
+}
+.voice-mini-btn.is-hangup {
+  border-color: rgba(201, 58, 43, 0.4);
+  background: rgba(201, 58, 43, 0.1);
+  color: var(--danger);
+  font-weight: 800;
+}
+
+.voice-invite-bar {
+  position: fixed;
+  bottom: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 10px 18px;
+  background: var(--surface);
+  border: 2px solid var(--green);
+  border-radius: 999px;
+  box-shadow: var(--shadow-lg);
+  font-size: 0.88rem;
+  font-weight: 800;
+  z-index: 440;
+  max-width: calc(100vw - 24px);
+  animation: vPop 0.28s ease;
+}
+
+.score-avatar.is-speaking {
+  border-color: var(--green) !important;
+  box-shadow: 0 0 0 5px rgba(47, 158, 102, 0.34) !important;
+}
+.mic-muted-badge {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  font-size: 0.72rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .unread-badge {
   position: absolute;
   top: -3px;
@@ -1036,4 +1132,8 @@ button { cursor: pointer; }
 @media (max-width: 440px) {
   .games-grid { grid-template-columns: 1fr; }
   .join-form-row { flex-direction: column; align-items: stretch; }
+  .social-dock { gap: 2px; padding: 5px 7px; }
+  .react-btn { width: 31px; height: 31px; font-size: 1.05rem; }
+  .voice-toggle-btn { padding: 0 9px; height: 32px; font-size: 0.76rem; }
+  .chat-toggle-btn { padding: 0 9px; height: 32px; font-size: 0.76rem; }
 }

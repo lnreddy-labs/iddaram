@@ -260,7 +260,56 @@ function attachSocketHandlers(io, rooms, store) {
       cb?.({ ok: true });
     });
 
+    // WebRTC peer-to-peer live voice chat signaling relay (room-scoped, zero media on server)
+    const relayVoice = (eventName, payload = {}) => {
+      const ref = rooms.findBySocket(socket.id);
+      if (!ref) return false;
+      const partner = ref.room.players.find((p) => p.seat !== ref.player.seat && p.socketId);
+      if (!partner) return false;
+      const target = io.sockets.sockets.get(partner.socketId);
+      if (!target) return false;
+      target.emit(eventName, {
+        ...payload,
+        fromSeat: ref.player.seat,
+        fromName: ref.player.name,
+        fromAvatar: ref.player.avatar,
+      });
+      return true;
+    };
+
+    socket.on('voice:invite', (_payload = {}, cb) => {
+      const ok = relayVoice('voice:invite', {});
+      cb?.({ ok });
+    });
+    socket.on('voice:accept', (_payload = {}, cb) => {
+      const ok = relayVoice('voice:accept', {});
+      cb?.({ ok });
+    });
+    socket.on('voice:decline', (_payload = {}, cb) => {
+      const ok = relayVoice('voice:decline', {});
+      cb?.({ ok });
+    });
+    socket.on('voice:offer', (payload = {}) => {
+      if (!payload || !payload.sdp) return;
+      relayVoice('voice:offer', { sdp: payload.sdp });
+    });
+    socket.on('voice:answer', (payload = {}) => {
+      if (!payload || !payload.sdp) return;
+      relayVoice('voice:answer', { sdp: payload.sdp });
+    });
+    socket.on('voice:ice', (payload = {}) => {
+      if (!payload || !payload.candidate) return;
+      relayVoice('voice:ice', { candidate: payload.candidate });
+    });
+    socket.on('voice:mute', (payload = {}) => {
+      relayVoice('voice:mute', { muted: Boolean(payload.muted) });
+    });
+    socket.on('voice:leave', () => {
+      relayVoice('voice:leave', {});
+    });
+
     socket.on('room:leave', (payload = {}, cb) => {
+      relayVoice('voice:leave', { reason: 'left_room' });
       const res = rooms.leaveRoom(payload.code, payload.token);
       if (res.error) return cb?.({ ok: false, error: res.error });
       socket.leave(res.code);
@@ -274,6 +323,7 @@ function attachSocketHandlers(io, rooms, store) {
     });
 
     socket.on('disconnect', () => {
+      relayVoice('voice:leave', { reason: 'disconnected' });
       const info = rooms.disconnectSocket(socket.id);
       if (info) {
         emitRoomState(info.room, 'player:disconnected', {

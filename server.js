@@ -41,6 +41,22 @@ function createIddaramServer(options = {}) {
     });
   });
 
+  app.get('/api/ice', (_req, res) => {
+    const fallbackIce = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+    ];
+    let iceServers = fallbackIce;
+    if (process.env.ICE_SERVERS_JSON) {
+      try {
+        const parsed = JSON.parse(process.env.ICE_SERVERS_JSON);
+        if (Array.isArray(parsed) && parsed.length > 0) iceServers = parsed;
+      } catch (_) {}
+    }
+    res.json({ iceServers });
+  });
+
   app.get('/api/rooms/:code', (req, res) => {
     const code = normalizeRoomCode(req.params.code);
     const room = rooms.getRoom(code);

@@ -16,6 +16,7 @@
 </head>
 <body>
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+  <audio id="voice-remote-audio" autoplay playsinline></audio>
   <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
@@ -185,6 +186,15 @@
     </main>
   </div>
 
+  <!-- Incoming live voice chat prompt -->
+  <div id="voice-invite-bar" class="voice-invite-bar hidden" role="status">
+    <span id="voice-invite-text">📞 Voice chat invite</span>
+    <div style="display:flex;gap:6px;">
+      <button type="button" class="btn btn-secondary btn-sm" id="voice-accept-btn">Join</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="voice-decline-btn">Later</button>
+    </div>
+  </div>
+
   <!-- Floating social dock (visible when both players are in room) -->
   <div id="social-dock" class="social-dock hidden">
     <button type="button" class="react-btn" data-react="❤️" aria-label="Send heart">❤️</button>
@@ -193,6 +203,11 @@
     <button type="button" class="react-btn" data-react="👏" aria-label="Send clap">👏</button>
     <button type="button" class="react-btn" data-react="🥺" aria-label="Send cute">🥺</button>
     <span class="dock-divider"></span>
+    <button type="button" class="voice-toggle-btn" id="voice-start-btn" title="Start live voice chat">
+      <span id="voice-btn-icon">🎙️</span><span id="voice-btn-label">Voice</span>
+    </button>
+    <button type="button" class="voice-mini-btn hidden" id="voice-mute-btn" title="Mute / Unmute mic" aria-label="Toggle microphone mute">🎤</button>
+    <button type="button" class="voice-mini-btn is-hangup hidden" id="voice-hangup-btn" title="End voice chat" aria-label="End voice chat">✕</button>
     <button type="button" class="chat-toggle-btn" id="chat-toggle-btn">
       <span>💬</span><span>Chat</span>
       <span id="chat-unread" class="unread-badge hidden">0</span>
