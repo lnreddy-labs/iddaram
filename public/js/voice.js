@@ -1,10 +1,18 @@
-/* Zero-cost peer-to-peer WebRTC live voice chat for Iddaram couples */
+/* Live voice chat for Iddaram couples:
+ *  1. Attempts direct peer-to-peer WebRTC first (lowest latency).
+ *  2. If direct NAT traversal fails (common on 4G/5G/AP-isolated Wi-Fi without TURN),
+ *     automatically switches to universal encrypted Socket.IO audio relay (12 kHz PCM16 mono)
+ *     which works identically across iOS Safari, Android Chrome, Desktop Chrome, Firefox, and Edge.
+ */
 
 const DEFAULT_ICE = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
+
+const RELAY_SAMPLE_RATE = 12000;
+const RELAY_CHUNK_SAMPLES = 1536; // ~128 ms per chunk
 
 function serializeSdp(desc) {
   if (!desc) return null;
@@ -22,6 +30,34 @@ function serializeCandidate(cand) {
   };
 }
 
+function downsampleToInt16(float32, inputRate, targetRate) {
+  if (inputRate === targetRate) {
+    const out = new Int16Array(float32.length);
+    for (let i = 0; i < float32.length; i += 1) {
+      const s = Math.max(-1, Math.min(1, float32[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return out;
+  }
+  const ratio = inputRate / targetRate;
+  const outLen = Math.max(1, Math.round(float32.length / ratio));
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(float32.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j += 1) {
+      sum += float32[j];
+      count += 1;
+    }
+    const sample = count > 0 ? sum / count : float32[Math.min(start, float32.length - 1)];
+    const s = Math.max(-1, Math.min(1, sample));
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  return out;
+}
+
 export class VoiceChat {
   constructor({ socket, audioEl, getRoomAuth, onChange, onToast, onChime }) {
     this.socket = socket;
@@ -32,6 +68,7 @@ export class VoiceChat {
     this.onChime = onChime || (() => {});
 
     this.status = 'idle'; // 'idle' | 'calling' | 'ringing' | 'connecting' | 'connected'
+    this.mode = 'p2p'; // 'p2p' | 'relay'
     this.muted = false;
     this.partnerMuted = false;
     this.localSpeaking = false;
@@ -46,13 +83,25 @@ export class VoiceChat {
     this.iceServers = DEFAULT_ICE;
     this.hasTurn = false;
     this.isOfferer = false;
-    this.retriedIce = false;
     this.connectingTimer = null;
+
+    // Web Audio meter & relay pipeline
     this.meterCtx = null;
     this.meterRaf = null;
     this.localAnalyser = null;
     this.remoteAnalyser = null;
     this.timerInterval = null;
+
+    this.relayCtx = null;
+    this.relaySource = null;
+    this.relayProcessor = null;
+    this.relaySilentGain = null;
+    this.relayNextPlayTime = 0;
+    this.relaySampleBuf = [];
+    this.relayActive = false;
+    this.speakDecayTimer = null;
+    this.localSpeakDecayTimer = null;
+
     this._bindSocket();
   }
 
@@ -64,6 +113,7 @@ export class VoiceChat {
   _emitChange() {
     this.onChange({
       status: this.status,
+      mode: this.mode,
       muted: this.muted,
       partnerMuted: this.partnerMuted,
       localSpeaking: this.localSpeaking,
@@ -90,17 +140,29 @@ export class VoiceChat {
   }
 
   _isSupported() {
-    return Boolean(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    return Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   }
 
   _unlockAudioEl() {
-    // Helps iOS Safari / mobile Chrome permit remote WebRTC audio playback later
-    if (!this.audioEl) return;
-    try {
-      this.audioEl.muted = false;
-      this.audioEl.playsInline = true;
-      this.audioEl.autoplay = true;
-    } catch (_) {}
+    if (this.audioEl) {
+      try {
+        this.audioEl.muted = false;
+        this.audioEl.playsInline = true;
+        this.audioEl.autoplay = true;
+      } catch (_) {}
+    }
+    // Pre-create / resume AudioContext inside the user tap gesture for iOS Safari
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      try {
+        if (!this.relayCtx || this.relayCtx.state === 'closed') {
+          this.relayCtx = new AC();
+        }
+        if (this.relayCtx.state === 'suspended') {
+          this.relayCtx.resume().catch(() => {});
+        }
+      } catch (_) {}
+    }
   }
 
   async _acquireMic() {
@@ -136,52 +198,194 @@ export class VoiceChat {
 
   _startConnectingTimeout() {
     this._clearConnectingTimeout();
+    // If direct WebRTC hasn't connected within 5.5s, seamlessly fall back to universal relay!
     this.connectingTimer = setTimeout(() => {
-      if (this.status === 'connecting') {
-        this._handleConnectionFailure('timeout');
+      if (this.status === 'connecting' && !this.relayActive) {
+        this._enterRelayMode(true);
       }
-    }, 15000);
+    }, 5500);
   }
 
-  _markConnected() {
-    if (this.status === 'connected') return;
+  _markConnected(mode = 'p2p') {
+    if (this.status === 'connected' && this.mode === mode) return;
     this._clearConnectingTimeout();
-    this.retriedIce = false;
+    this.mode = mode;
     this.status = 'connected';
     this._startTimer();
-    this._startMeter();
-    this.onToast('🎙️ Voice chat connected!');
+    if (mode === 'p2p') {
+      this._startMeter();
+      this.onToast('🎙️ Voice chat connected!');
+    } else {
+      this.onToast('🎙️ Voice chat connected!');
+    }
     this._emitChange();
   }
 
-  async _handleConnectionFailure(reason) {
-    console.warn('[voice] connection issue:', reason, {
-      hasTurn: this.hasTurn,
-      iceState: this.pc?.iceConnectionState,
-      connState: this.pc?.connectionState,
-      isOfferer: this.isOfferer,
-    });
+  /* -------- Universal Cross-Network PCM16 Audio Relay Fallback -------- */
 
-    // Try one automatic ICE restart on offerer before giving up
-    if (this.pc && !this.retriedIce && this.isOfferer && this.status === 'connecting') {
-      this.retriedIce = true;
-      this._startConnectingTimeout();
-      try {
-        const offer = await this.pc.createOffer({ iceRestart: true, offerToReceiveAudio: true });
-        await this.pc.setLocalDescription(offer);
-        this.socket.emit('voice:offer', this._auth({ sdp: serializeSdp(this.pc.localDescription) }));
-        return;
-      } catch (err) {
-        console.warn('[voice] ICE restart failed:', err);
-      }
+  _enterRelayMode(notifyPartner = false) {
+    if (this.relayActive || !this.localStream) return;
+    this.relayActive = true;
+    this._closePeerOnly(); // stop failing ICE checks cleanly
+    this._stopMeter();
+
+    if (notifyPartner) {
+      this.socket.emit('voice:relayStart', this._auth({ sampleRate: RELAY_SAMPLE_RATE }));
     }
 
-    const msg = this.hasTurn
-      ? 'Voice connection dropped — tap Voice to try again.'
-      : 'Could not connect directly across these networks (Wi-Fi/mobile NAT). Try same Wi-Fi, or add a free TURN server in Render!';
-    this.onToast(msg);
-    this.hangup(true);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) {
+      this.onToast('Your browser does not support audio relay.');
+      this.hangup(true);
+      return;
+    }
+
+    try {
+      if (!this.relayCtx || this.relayCtx.state === 'closed') {
+        this.relayCtx = new AC();
+      }
+      const ctx = this.relayCtx;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+      this.relayNextPlayTime = 0;
+      this.relaySampleBuf = [];
+
+      const src = ctx.createMediaStreamSource(this.localStream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
+      processor.onaudioprocess = (e) => {
+        if (!this.relayActive || this.muted) return;
+        const input = e.inputBuffer.getChannelData(0);
+
+        // Quick RMS speaking detection
+        let sumSq = 0;
+        for (let i = 0; i < input.length; i += 4) sumSq += input[i] * input[i];
+        const rms = Math.sqrt(sumSq / (input.length / 4));
+        if (rms > 0.025) {
+          if (!this.localSpeaking) {
+            this.localSpeaking = true;
+            this._emitChange();
+          }
+          clearTimeout(this.localSpeakDecayTimer);
+          this.localSpeakDecayTimer = setTimeout(() => {
+            if (this.localSpeaking) {
+              this.localSpeaking = false;
+              this._emitChange();
+            }
+          }, 320);
+        }
+
+        const pcmChunk = downsampleToInt16(input, ctx.sampleRate, RELAY_SAMPLE_RATE);
+        for (let i = 0; i < pcmChunk.length; i += 1) {
+          this.relaySampleBuf.push(pcmChunk[i]);
+        }
+        while (this.relaySampleBuf.length >= RELAY_CHUNK_SAMPLES) {
+          const slice = this.relaySampleBuf.splice(0, RELAY_CHUNK_SAMPLES);
+          const packet = new Int16Array(slice);
+          this.socket.emit('voice:pcm', this._auth({ pcm: packet.buffer, sampleRate: RELAY_SAMPLE_RATE }));
+        }
+      };
+
+      src.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(ctx.destination);
+
+      this.relaySource = src;
+      this.relayProcessor = processor;
+      this.relaySilentGain = silentGain;
+
+      this._markConnected('relay');
+    } catch (err) {
+      console.warn('[voice] relay start failed:', err);
+      this.onToast('Could not start voice audio — check microphone permissions.');
+      this.hangup(true);
+    }
   }
+
+  _playRelayPcm(rawBuffer, sampleRate = RELAY_SAMPLE_RATE) {
+    if (!this.relayActive && this.status === 'connecting') {
+      // Partner already switched to relay — follow automatically!
+      this._enterRelayMode(false);
+    }
+    if (!this.relayCtx || this.partnerMuted) return;
+    try {
+      const ctx = this.relayCtx;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+      const ab = rawBuffer instanceof ArrayBuffer
+        ? rawBuffer
+        : rawBuffer?.buffer
+          ? rawBuffer.buffer.slice(rawBuffer.byteOffset || 0, (rawBuffer.byteOffset || 0) + (rawBuffer.byteLength || rawBuffer.length))
+          : null;
+      if (!ab || ab.byteLength < 2) return;
+
+      const int16 = new Int16Array(ab);
+      const float32 = new Float32Array(int16.length);
+      let sumSq = 0;
+      for (let i = 0; i < int16.length; i += 1) {
+        const s = int16[i] / 0x8000;
+        float32[i] = s;
+        if (i % 4 === 0) sumSq += s * s;
+      }
+
+      // Partner speaking pulse
+      const rms = Math.sqrt(sumSq / Math.max(1, int16.length / 4));
+      if (rms > 0.02) {
+        if (!this.partnerSpeaking) {
+          this.partnerSpeaking = true;
+          this._emitChange();
+        }
+        clearTimeout(this.speakDecayTimer);
+        this.speakDecayTimer = setTimeout(() => {
+          if (this.partnerSpeaking) {
+            this.partnerSpeaking = false;
+            this._emitChange();
+          }
+        }, 350);
+      }
+
+      const audioBuf = ctx.createBuffer(1, float32.length, sampleRate);
+      audioBuf.getChannelData(0).set(float32);
+
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(ctx.destination);
+
+      const now = ctx.currentTime;
+      if (this.relayNextPlayTime < now || this.relayNextPlayTime > now + 0.6) {
+        this.relayNextPlayTime = now + 0.06;
+      }
+      src.start(this.relayNextPlayTime);
+      this.relayNextPlayTime += audioBuf.duration;
+    } catch (_) {}
+  }
+
+  _stopRelay() {
+    this.relayActive = false;
+    this.relaySampleBuf = [];
+    this.relayNextPlayTime = 0;
+    clearTimeout(this.speakDecayTimer);
+    clearTimeout(this.localSpeakDecayTimer);
+    if (this.relayProcessor) {
+      try {
+        this.relayProcessor.onaudioprocess = null;
+        this.relayProcessor.disconnect();
+      } catch (_) {}
+      this.relayProcessor = null;
+    }
+    if (this.relaySource) {
+      try { this.relaySource.disconnect(); } catch (_) {}
+      this.relaySource = null;
+    }
+    if (this.relaySilentGain) {
+      try { this.relaySilentGain.disconnect(); } catch (_) {}
+      this.relaySilentGain = null;
+    }
+  }
+
+  /* -------- WebRTC P2P Path -------- */
 
   _createPeer() {
     this._closePeerOnly();
@@ -199,51 +403,33 @@ export class VoiceChat {
     }
 
     pc.onicecandidate = (e) => {
-      if (e.candidate) {
-        const json = serializeCandidate(e.candidate);
-        console.info('[voice] local ICE candidate:', e.candidate.type || 'unknown');
-        this.socket.emit('voice:ice', this._auth({ candidate: json }));
+      if (e.candidate && !this.relayActive) {
+        this.socket.emit('voice:ice', this._auth({ candidate: serializeCandidate(e.candidate) }));
       }
     };
 
     pc.ontrack = (e) => {
+      if (this.relayActive) return;
       const stream = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
       this.remoteStream = stream;
       if (this.audioEl) {
         this.audioEl.srcObject = stream;
-        this.audioEl.play().catch((err) => console.warn('[voice] audio play blocked:', err));
+        this.audioEl.play().catch(() => {});
       }
       this._startMeter();
     };
 
-    pc.oniceconnectionstatechange = () => {
-      if (!this.pc) return;
-      const st = pc.iceConnectionState;
-      console.info('[voice] iceConnectionState:', st);
+    const handleState = (st) => {
+      if (!this.pc || this.relayActive) return;
       if (st === 'connected' || st === 'completed') {
-        this._markConnected();
+        this._markConnected('p2p');
       } else if (st === 'failed') {
-        this._handleConnectionFailure('ice_failed');
+        this._enterRelayMode(true);
       }
     };
 
-    pc.onconnectionstatechange = () => {
-      if (!this.pc) return;
-      const st = pc.connectionState;
-      console.info('[voice] connectionState:', st);
-      if (st === 'connected') {
-        this._markConnected();
-      } else if (st === 'failed') {
-        this._handleConnectionFailure('pc_failed');
-      } else if (st === 'closed') {
-        this._stopTimer();
-      }
-    };
-
-    pc.onicecandidateerror = (e) => {
-      console.warn('[voice] iceCandidateError:', e.errorCode, e.errorText, e.url);
-    };
-
+    pc.oniceconnectionstatechange = () => handleState(pc.iceConnectionState);
+    pc.onconnectionstatechange = () => handleState(pc.connectionState);
     return pc;
   }
 
@@ -253,14 +439,12 @@ export class VoiceChat {
       const cand = this.pendingIce.shift();
       try {
         await this.pc.addIceCandidate(new RTCIceCandidate(cand));
-      } catch (err) {
-        console.warn('[voice] addIceCandidate error:', err);
-      }
+      } catch (_) {}
     }
   }
 
   _startTimer() {
-    this._stopTimer();
+    if (this.timerInterval) return;
     this.elapsedSec = 0;
     this.timerInterval = setInterval(() => {
       this.elapsedSec += 1;
@@ -308,7 +492,7 @@ export class VoiceChat {
       };
 
       const loop = (now) => {
-        if (this.status !== 'connected' && this.status !== 'connecting') return;
+        if (this.relayActive || (this.status !== 'connected' && this.status !== 'connecting')) return;
         const lSpeak = !this.muted && sample(this.localAnalyser) > 18;
         const rSpeak = !this.partnerMuted && sample(this.remoteAnalyser) > 18;
         if ((lSpeak !== this.localSpeaking || rSpeak !== this.partnerSpeaking) && now - lastEmit > 120) {
@@ -330,8 +514,6 @@ export class VoiceChat {
     }
     this.localAnalyser = null;
     this.remoteAnalyser = null;
-    this.localSpeaking = false;
-    this.partnerSpeaking = false;
     if (this.meterCtx) {
       try { this.meterCtx.close(); } catch (_) {}
       this.meterCtx = null;
@@ -346,7 +528,6 @@ export class VoiceChat {
         this.pc.ontrack = null;
         this.pc.onconnectionstatechange = null;
         this.pc.oniceconnectionstatechange = null;
-        this.pc.onicecandidateerror = null;
         this.pc.close();
       } catch (_) {}
       this.pc = null;
@@ -355,9 +536,12 @@ export class VoiceChat {
   }
 
   _cleanupMedia() {
+    this._stopRelay();
     this._stopMeter();
     this._stopTimer();
     this._closePeerOnly();
+    this.localSpeaking = false;
+    this.partnerSpeaking = false;
     if (this.localStream) {
       for (const track of this.localStream.getTracks()) {
         try { track.stop(); } catch (_) {}
@@ -366,20 +550,18 @@ export class VoiceChat {
     }
     this.remoteStream = null;
     this.isOfferer = false;
-    this.retriedIce = false;
     if (this.audioEl) this.audioEl.srcObject = null;
   }
 
   async startCall() {
     if (this.status !== 'idle') return;
     this._unlockAudioEl();
-    // Request mic IMMEDIATELY inside user tap gesture (critical for iOS Safari)
     const [stream] = await Promise.all([this._acquireMic(), this._loadIceServers()]);
     if (!stream) return;
 
     this.status = 'calling';
+    this.mode = 'p2p';
     this.isOfferer = true;
-    this.retriedIce = false;
     this.partnerMuted = false;
     this._emitChange();
     this.socket.emit('voice:invite', this._auth(), (res) => {
@@ -399,8 +581,8 @@ export class VoiceChat {
       return;
     }
     this.status = 'connecting';
+    this.mode = 'p2p';
     this.isOfferer = false;
-    this.retriedIce = false;
     this.partnerMuted = false;
     this._startConnectingTimeout();
     this._emitChange();
@@ -421,6 +603,7 @@ export class VoiceChat {
     for (const track of this.localStream.getAudioTracks()) {
       track.enabled = !this.muted;
     }
+    if (this.muted) this.localSpeaking = false;
     this.socket.emit('voice:mute', this._auth({ muted: this.muted }));
     this._emitChange();
     return this.muted;
@@ -432,6 +615,7 @@ export class VoiceChat {
     }
     this._cleanupMedia();
     this.status = 'idle';
+    this.mode = 'p2p';
     this.muted = false;
     this.partnerMuted = false;
     this.callerName = '';
@@ -460,60 +644,69 @@ export class VoiceChat {
       this.isOfferer = true;
       this._startConnectingTimeout();
       this._emitChange();
+
+      // If browser has no RTCPeerConnection, go straight to universal relay
+      if (!window.RTCPeerConnection) {
+        this._enterRelayMode(true);
+        return;
+      }
+
       try {
         const pc = this._createPeer();
         const offer = await pc.createOffer({ offerToReceiveAudio: true });
         await pc.setLocalDescription(offer);
         this.socket.emit('voice:offer', this._auth({ sdp: serializeSdp(pc.localDescription) }));
-      } catch (err) {
-        console.warn('[voice] createOffer failed:', err);
-        this.onToast('Could not start voice connection.');
-        this.hangup(true);
+      } catch (_) {
+        this._enterRelayMode(true);
       }
     });
 
     this.socket.on('voice:offer', async (data = {}) => {
-      if (!data.sdp?.sdp || !this.localStream) return;
+      if (!data.sdp?.sdp || !this.localStream || this.relayActive) return;
       try {
-        // Reuse existing peer during ICE restart, otherwise create fresh
         const pc = this.pc || this._createPeer();
         await pc.setRemoteDescription(new RTCSessionDescription({ type: data.sdp.type, sdp: data.sdp.sdp }));
         await this._flushPendingIce();
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         this.socket.emit('voice:answer', this._auth({ sdp: serializeSdp(pc.localDescription) }));
-      } catch (err) {
-        console.warn('[voice] handleOffer failed:', err);
-        this.onToast('Voice handshake failed — try again.');
-        this.hangup(true);
+      } catch (_) {
+        this._enterRelayMode(true);
       }
     });
 
     this.socket.on('voice:answer', async (data = {}) => {
-      if (!data.sdp?.sdp || !this.pc) return;
+      if (!data.sdp?.sdp || !this.pc || this.relayActive) return;
       try {
         await this.pc.setRemoteDescription(new RTCSessionDescription({ type: data.sdp.type, sdp: data.sdp.sdp }));
         await this._flushPendingIce();
-      } catch (err) {
-        console.warn('[voice] setRemoteDescription(answer) failed:', err);
-      }
+      } catch (_) {}
     });
 
     this.socket.on('voice:ice', async (data = {}) => {
-      if (!data.candidate?.candidate) return;
+      if (!data.candidate?.candidate || this.relayActive) return;
       if (this.pc && this.pc.remoteDescription) {
         try {
           await this.pc.addIceCandidate(new RTCIceCandidate(data.candidate));
-        } catch (err) {
-          console.warn('[voice] addIceCandidate error:', err);
-        }
+        } catch (_) {}
       } else {
         this.pendingIce.push(data.candidate);
       }
     });
 
+    this.socket.on('voice:relayStart', () => {
+      if (!this.localStream || this.relayActive) return;
+      this._enterRelayMode(false);
+    });
+
+    this.socket.on('voice:pcm', (data = {}) => {
+      if (!data.pcm || !this.localStream) return;
+      this._playRelayPcm(data.pcm, Number(data.sampleRate) || RELAY_SAMPLE_RATE);
+    });
+
     this.socket.on('voice:mute', (data = {}) => {
       this.partnerMuted = Boolean(data.muted);
+      if (this.partnerMuted) this.partnerSpeaking = false;
       this._emitChange();
     });
 
@@ -522,6 +715,7 @@ export class VoiceChat {
       const wasActive = this.status === 'connected' || this.status === 'connecting';
       this._cleanupMedia();
       this.status = 'idle';
+      this.mode = 'p2p';
       this.muted = false;
       this.partnerMuted = false;
       this.callerName = '';

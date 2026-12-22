@@ -965,7 +965,7 @@ button { cursor: pointer; }
 .playlist-opt.picked { border-color: var(--plum); background: var(--plum-soft); }
 
 /* Toast */
-.toast-container { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 980; pointer-events: none; }
+.toast-container { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 980; pointer-events: none; max-width: calc(100vw - 24px); }
 .toast { padding: 9px 16px; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: 0.84rem; font-weight: 700; box-shadow: var(--shadow-lg); animation: toastIn 0.2s ease; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 

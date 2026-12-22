@@ -319,6 +319,17 @@ function attachSocketHandlers(io, rooms, store) {
     socket.on('voice:leave', (payload = {}) => {
       relayVoice('voice:leave', payload);
     });
+    // Universal cross-network live audio relay fallback (binary Int16 PCM chunks, room-scoped)
+    socket.on('voice:relayStart', (payload = {}) => {
+      relayVoice('voice:relayStart', { sampleRate: Number(payload.sampleRate) || 12000 });
+    });
+    socket.on('voice:pcm', (payload = {}) => {
+      if (!payload || !payload.pcm) return;
+      relayVoice('voice:pcm', {
+        pcm: payload.pcm,
+        sampleRate: Number(payload.sampleRate) || 12000,
+      });
+    });
 
     socket.on('room:leave', (payload = {}, cb) => {
       relayVoice('voice:leave', { reason: 'left_room' });
