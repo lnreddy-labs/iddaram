@@ -3,6 +3,20 @@
 const REACTION_WHITELIST = ['❤️', '😂', '🔥', '👏', '🎉', '🥺', '😜', '😮', '🏆', '☕', 'Your turn!', 'Nice move!', 'Ooh close!', 'Rematch!'];
 
 function attachSocketHandlers(io, rooms, store) {
+  const VOICE_DISCONNECT_GRACE_MS = 8000;
+  const MAX_VOICE_PCM_BYTES = 16384;
+  // Keyed by `${roomCode}:${seat}` so brief mobile reconnects don't kill live voice calls
+  const voiceDisconnectTimers = new Map();
+
+  function clearVoiceDisconnectTimer(code, seat) {
+    const key = `${code}:${seat}`;
+    const timer = voiceDisconnectTimers.get(key);
+    if (timer) {
+      clearTimeout(timer);
+      voiceDisconnectTimers.delete(key);
+    }
+  }
+
   function emitRoomState(room, extraEvent, extraPayload) {
     for (const player of room.players) {
       if (!player.socketId) continue;
@@ -89,6 +103,7 @@ function attachSocketHandlers(io, rooms, store) {
           return;
         }
         const { room, player, reconnected, joinedNow, silentSync } = result;
+        clearVoiceDisconnectTimer(room.code, player.seat);
         socket.join(room.code);
         if (typeof cb === 'function') {
           cb({ ok: true, token: player.token, reconnected, state: rooms.serializeForPlayer(room, player.seat) });
@@ -262,17 +277,22 @@ function attachSocketHandlers(io, rooms, store) {
       cb?.({ ok: true });
     });
 
-    // WebRTC peer-to-peer live voice chat signaling relay (room-scoped, zero media on server)
-    const relayVoice = (eventName, payload = {}) => {
+    // WebRTC peer-to-peer live voice chat signaling + cross-network PCM relay (room-scoped)
+    const relayVoice = (eventName, payload = {}, { volatile = false } = {}) => {
       let ref = rooms.findBySocket(socket.id);
       // Fallback auth by { code, token } in case mobile socket reconnected during mic prompt
       if (!ref && payload.code && payload.token) {
         const room = rooms.getRoom(payload.code);
         const player = room?.players?.find((p) => p.token === payload.token);
         if (room && player) {
+          if (player.socketId && player.socketId !== socket.id) {
+            rooms.socketToRoom.delete(player.socketId);
+          }
           player.socketId = socket.id;
           player.connected = true;
           rooms.socketToRoom.set(socket.id, { code: room.code, seat: player.seat });
+          clearVoiceDisconnectTimer(room.code, player.seat);
+          socket.join(room.code);
           ref = { room, player };
         }
       }
@@ -282,7 +302,8 @@ function attachSocketHandlers(io, rooms, store) {
       const target = io.sockets.sockets.get(partner.socketId);
       if (!target) return false;
       const { code: _c, token: _t, ...clean } = payload;
-      target.emit(eventName, {
+      const emitter = volatile ? target.volatile : target;
+      emitter.emit(eventName, {
         ...clean,
         fromSeat: ref.player.seat,
         fromName: ref.player.name,
@@ -323,18 +344,34 @@ function attachSocketHandlers(io, rooms, store) {
     });
     // Universal cross-network live audio relay fallback (binary Int16 PCM chunks, room-scoped)
     socket.on('voice:relayStart', (payload = {}) => {
-      relayVoice('voice:relayStart', { sampleRate: Number(payload.sampleRate) || 12000 });
+      relayVoice('voice:relayStart', {
+        code: payload.code,
+        token: payload.token,
+        sampleRate: Number(payload.sampleRate) || 16000,
+      });
     });
     socket.on('voice:pcm', (payload = {}) => {
       if (!payload || !payload.pcm) return;
-      relayVoice('voice:pcm', {
-        pcm: payload.pcm,
-        sampleRate: Number(payload.sampleRate) || 12000,
-      });
+      const byteLen = payload.pcm.byteLength ?? payload.pcm.length ?? 0;
+      if (byteLen < 2 || byteLen > MAX_VOICE_PCM_BYTES) return;
+      relayVoice(
+        'voice:pcm',
+        {
+          code: payload.code,
+          token: payload.token,
+          pcm: payload.pcm,
+          sampleRate: Number(payload.sampleRate) || 16000,
+        },
+        { volatile: true }
+      );
     });
 
     socket.on('room:leave', (payload = {}, cb) => {
-      relayVoice('voice:leave', { reason: 'left_room' });
+      const leavingRef = rooms.findBySocket(socket.id);
+      if (leavingRef) {
+        clearVoiceDisconnectTimer(leavingRef.room.code, leavingRef.player.seat);
+      }
+      relayVoice('voice:leave', { code: payload.code, token: payload.token, reason: 'left_room' });
       const res = rooms.leaveRoom(payload.code, payload.token);
       if (res.error) return cb?.({ ok: false, error: res.error });
       socket.leave(res.code);
@@ -348,9 +385,35 @@ function attachSocketHandlers(io, rooms, store) {
     });
 
     socket.on('disconnect', () => {
-      relayVoice('voice:leave', { reason: 'disconnected' });
       const info = rooms.disconnectSocket(socket.id);
       if (info) {
+        const roomCode = info.room.code;
+        const leftSeat = info.player.seat;
+        const leftName = info.player.name;
+        const leftAvatar = info.player.avatar;
+
+        clearVoiceDisconnectTimer(roomCode, leftSeat);
+        const timer = setTimeout(() => {
+          voiceDisconnectTimers.delete(`${roomCode}:${leftSeat}`);
+          const room = rooms.getRoom(roomCode);
+          if (!room) return;
+          const player = room.players.find((p) => p.seat === leftSeat);
+          if (player && player.connected) return; // Reconnected in time — keep call alive!
+          const partner = room.players.find((p) => p.seat !== leftSeat && p.socketId);
+          if (!partner) return;
+          const target = io.sockets.sockets.get(partner.socketId);
+          if (target) {
+            target.emit('voice:leave', {
+              reason: 'disconnected',
+              fromSeat: leftSeat,
+              fromName: leftName,
+              fromAvatar: leftAvatar,
+            });
+          }
+        }, VOICE_DISCONNECT_GRACE_MS);
+        if (timer.unref) timer.unref();
+        voiceDisconnectTimers.set(`${roomCode}:${leftSeat}`, timer);
+
         emitRoomState(info.room, 'player:disconnected', {
           seat: info.player.seat,
           name: info.player.name,
@@ -359,7 +422,7 @@ function attachSocketHandlers(io, rooms, store) {
     });
   });
 
-  return { emitRoomState, timerInterval };
+  return { emitRoomState, timerInterval, voiceDisconnectTimers };
 }
 
 module.exports = { attachSocketHandlers, REACTION_WHITELIST };

@@ -54,15 +54,21 @@ function createIddaramServer(options = {}) {
         if (Array.isArray(parsed) && parsed.length > 0) iceServers = parsed;
       } catch (_) {}
     } else if (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) {
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 2500);
       try {
         const r = await fetch(
-          `https://${process.env.METERED_DOMAIN}/api/v1/turn/credentials?apiKey=${encodeURIComponent(process.env.METERED_API_KEY)}`
+          `https://${process.env.METERED_DOMAIN}/api/v1/turn/credentials?apiKey=${encodeURIComponent(process.env.METERED_API_KEY)}`,
+          { signal: ctrl.signal }
         );
         if (r.ok) {
           const creds = await r.json();
           if (Array.isArray(creds) && creds.length > 0) iceServers = [...fallbackIce, ...creds];
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        clearTimeout(timeout);
+      }
     }
     res.json({ iceServers });
   });
@@ -108,7 +114,7 @@ function createIddaramServer(options = {}) {
     res.sendFile(path.join(publicDir, 'index.html'));
   });
 
-  const { timerInterval } = attachSocketHandlers(io, rooms, store);
+  const { timerInterval, voiceDisconnectTimers } = attachSocketHandlers(io, rooms, store);
 
   const cleanupTimer = setInterval(() => {
     rooms.cleanupExpired();
@@ -129,6 +135,8 @@ function createIddaramServer(options = {}) {
     async close() {
       clearInterval(timerInterval);
       clearInterval(cleanupTimer);
+      for (const t of voiceDisconnectTimers.values()) clearTimeout(t);
+      voiceDisconnectTimers.clear();
       await store.close();
       await new Promise((resolve) => io.close(() => resolve()));
     },

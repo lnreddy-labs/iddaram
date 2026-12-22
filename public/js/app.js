@@ -449,6 +449,13 @@ function renderVoiceUI() {
     muteBtn.classList.add('hidden');
     hangupBtn.classList.add('hidden');
     inviteBar.classList.add('hidden');
+  } else if (v.status === 'requesting') {
+    startBtn.classList.add('is-calling');
+    icon.textContent = '🎙️';
+    label.textContent = 'Mic…';
+    muteBtn.classList.add('hidden');
+    hangupBtn.classList.remove('hidden');
+    inviteBar.classList.add('hidden');
   } else if (v.status === 'calling') {
     startBtn.classList.add('is-calling');
     icon.textContent = '📞';
@@ -484,16 +491,38 @@ function renderVoiceUI() {
     inviteBar.classList.add('hidden');
   }
 
-  // Update speaking rings & muted indicator on scoreboard avatars
+  // Update speaking rings & muted badges in-place (avoids thrashing scoreboard DOM every second)
   if (state.room) {
-    renderScoreboardInto(state.room.status === 'lobby' ? $('scoreboard-slot') : $('game-scoreboard-slot'));
+    const slot = state.room.status === 'lobby' ? $('scoreboard-slot') : $('game-scoreboard-slot');
+    if (slot) {
+      slot.querySelectorAll('.score-player[data-seat]').forEach((node) => {
+        const seat = Number(node.dataset.seat);
+        const isMe = state.room.mySeat === seat;
+        const isSpeaking = v.status === 'connected' && (isMe ? v.localSpeaking : v.partnerSpeaking);
+        const isMicMuted = v.status === 'connected' && (isMe ? v.muted : v.partnerMuted);
+        const avatar = node.querySelector('.score-avatar');
+        if (avatar) {
+          avatar.classList.toggle('is-speaking', isSpeaking);
+          let badge = avatar.querySelector('.mic-muted-badge');
+          if (isMicMuted && !badge) {
+            badge = document.createElement('span');
+            badge.className = 'mic-muted-badge';
+            badge.title = 'Mic muted';
+            badge.textContent = '🔇';
+            avatar.appendChild(badge);
+          } else if (!isMicMuted && badge) {
+            badge.remove();
+          }
+        }
+      });
+    }
   }
 }
 
 const voiceChat = new VoiceChat({
   socket,
   audioEl: $('voice-remote-audio'),
-  getRoomAuth: () => ({ code: state.roomCode, token: state.token }),
+  getRoomAuth: () => ({ code: state.roomCode, token: state.token, seat: state.room?.mySeat }),
   onChange: (snap) => {
     state.voice = snap;
     renderVoiceUI();
@@ -564,7 +593,7 @@ function renderScoreboardInto(el) {
     const isSpeaking = state.voice.status === 'connected' && (isMe ? state.voice.localSpeaking : state.voice.partnerSpeaking);
     const isMicMuted = state.voice.status === 'connected' && (isMe ? state.voice.muted : state.voice.partnerMuted);
     return `
-    <div class="score-player ${cls} ${turnSeat === p.seat ? 'is-turn' : ''}">
+    <div class="score-player ${cls} ${turnSeat === p.seat ? 'is-turn' : ''}" data-seat="${p.seat}">
       <div class="score-avatar${isSpeaking ? ' is-speaking' : ''}">
         ${escapeHtml(p.avatar)}
         ${isMicMuted ? '<span class="mic-muted-badge" title="Mic muted">🔇</span>' : ''}
@@ -717,6 +746,7 @@ function renderGameSetupModal(gameId) {
   $('setup-settings').innerHTML = (meta.settingSchema || [])
     .map((field) => {
       const opts = (field.options || [])
+        .filter((opt) => !Array.isArray(opt.grids) || opt.grids.includes(Number(curSettings.gridSize)))
         .map((opt) => {
           const active = String(curSettings[field.key]) === String(opt.value);
           return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-key="${field.key}" data-val="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</button>`;
@@ -788,6 +818,9 @@ function makeGameContext() {
   const safeAudio = {
     click: () => audio.click(),
     pop: () => audio.pop(),
+    crossSelf: () => audio.crossSelf(),
+    crossPartner: () => audio.crossPartner(),
+    lineComplete: () => audio.lineComplete(),
     drop: () => audio.drop(),
     hit: () => audio.hit(),
     miss: () => audio.miss(),
@@ -1395,6 +1428,7 @@ socket.on('player:disconnected', (info) => {
 });
 
 socket.on('player:left', (info) => {
+  voiceChat.hangup(false);
   if (info?.state) {
     state.room = info.state;
     state.roomCode = info.state.code;
@@ -1622,14 +1656,18 @@ function wireUI() {
     audio.pop();
   });
 
-  // Live Voice Chat buttons
+  // Live Voice Chat buttons (avoid playing synth tone right before getUserMedia on iOS)
   $('voice-start-btn').addEventListener('click', () => {
-    audio.click();
-    if (state.voice.status === 'idle') voiceChat.startCall();
-    else if (state.voice.status === 'ringing') voiceChat.acceptCall();
-    else if (state.voice.status === 'connected') voiceChat.toggleMute();
+    if (state.voice.status === 'idle') {
+      voiceChat.startCall();
+    } else if (state.voice.status === 'ringing') {
+      voiceChat.acceptCall();
+    } else if (state.voice.status === 'connected') {
+      audio.click();
+      voiceChat.toggleMute();
+    }
   });
-  $('voice-accept-btn').addEventListener('click', () => { audio.pop(); voiceChat.acceptCall(); });
+  $('voice-accept-btn').addEventListener('click', () => { voiceChat.acceptCall(); });
   $('voice-decline-btn').addEventListener('click', () => { audio.click(); voiceChat.declineCall(); });
   $('voice-mute-btn').addEventListener('click', () => { audio.click(); voiceChat.toggleMute(); });
   $('voice-hangup-btn').addEventListener('click', () => { audio.click(); voiceChat.hangup(true); });

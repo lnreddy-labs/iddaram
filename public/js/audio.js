@@ -33,7 +33,7 @@ class SoundKit {
     return this.muted;
   }
 
-  tone(freq, duration = 0.08, type = 'sine', gainVal = 0.09, delay = 0) {
+  tone(freq, duration = 0.08, type = 'sine', gainVal = 0.09, delay = 0, endFreq = null) {
     const ctx = this._ensure();
     if (!ctx) return;
     const now = ctx.currentTime + delay;
@@ -41,6 +41,9 @@ class SoundKit {
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
+    if (endFreq) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+    }
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
@@ -50,11 +53,23 @@ class SoundKit {
     osc.stop(now + duration + 0.02);
   }
 
-  click() { this.tone(520, 0.045, 'triangle', 0.06); }
+  click() { this.tone(520, 0.055, 'triangle', 0.06, 0, 660); }
   pop() { this.tone(660, 0.07, 'sine', 0.08); }
+  crossSelf() {
+    this.tone(440, 0.12, 'triangle', 0.1, 0, 660);
+    this.tone(660, 0.12, 'sine', 0.06, 0.04, 880);
+  }
+  crossPartner() {
+    this.tone(392, 0.13, 'sine', 0.09, 0, 523.25);
+  }
+  lineComplete() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this.tone(f, 0.17, 'triangle', 0.095, i * 0.065);
+    });
+  }
   drop() { this.tone(240, 0.09, 'triangle', 0.09); this.tone(180, 0.07, 'sine', 0.07, 0.04); }
   hit() { this.tone(180, 0.14, 'sawtooth', 0.07); this.tone(120, 0.16, 'square', 0.05, 0.05); }
-  miss() { this.tone(280, 0.08, 'sine', 0.05); }
+  miss() { this.tone(290, 0.15, 'sine', 0.06, 0, 220); }
   score() { this.tone(523.25, 0.09, 'triangle', 0.08); this.tone(659.25, 0.12, 'triangle', 0.09, 0.07); }
   error() { this.tone(210, 0.12, 'sawtooth', 0.06); }
   turnPing() { this.tone(587.33, 0.08, 'sine', 0.06); this.tone(880, 0.12, 'sine', 0.05, 0.07); }

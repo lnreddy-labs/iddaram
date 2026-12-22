@@ -25,31 +25,31 @@ const SETTING_SCHEMA = [
     key: 'gridSize',
     label: 'Grid Size',
     options: [
-      { value: 5, label: '5×5' },
-      { value: 9, label: '9×9' },
+      { value: 5, label: '5 × 5' },
+      { value: 9, label: '9 × 9' },
     ],
   },
   {
     key: 'targetLines',
-    label: 'Target Lines',
+    label: 'Lines to Win',
     options: [
-      { value: 1, label: '1' },
-      { value: 3, label: '3' },
-      { value: 5, label: '5' },
-      { value: 9, label: '9' },
+      { value: 1, label: '1 Line', grids: [5, 9] },
+      { value: 3, label: '3 Lines', grids: [5, 9] },
+      { value: 5, label: '5 (B-I-N-G-O)', grids: [5, 9] },
+      { value: 9, label: '9 Lines', grids: [9] },
     ],
   },
   {
     key: 'maxNumber',
-    label: 'Range',
+    label: 'Number Range',
     options: [
-      { value: 25, label: '1–25' },
-      { value: 50, label: '1–50' },
-      { value: 75, label: '1–75' },
-      { value: 81, label: '1–81' },
-      { value: 99, label: '1–99' },
-      { value: 120, label: '1–120' },
-      { value: 150, label: '1–150' },
+      { value: 25, label: '1–25 (Exact)', grids: [5] },
+      { value: 50, label: '1–50', grids: [5] },
+      { value: 75, label: '1–75', grids: [5] },
+      { value: 81, label: '1–81 (Exact)', grids: [9] },
+      { value: 99, label: '1–99', grids: [5, 9] },
+      { value: 120, label: '1–120', grids: [9] },
+      { value: 150, label: '1–150', grids: [9] },
     ],
   },
 ];
@@ -208,6 +208,7 @@ function initState({ settings, starterSeat = 0, roundNumber = 1 } = {}) {
 
   return {
     status: 'playing',
+    starterSeat: starterSeat === 1 ? 1 : 0,
     turnSeat: starterSeat === 1 ? 1 : 0,
     winnerSeat: null,
     winnerSeats: [],
@@ -217,6 +218,7 @@ function initState({ settings, starterSeat = 0, roundNumber = 1 } = {}) {
     crossedNumbers: [[], []],
     completedLines: [[], []],
     calledNumbers: [],
+    callHistory: [],
     lastCall: null,
     gridSize,
     maxNumber,
@@ -252,6 +254,8 @@ function handleAction({ state, seat, action, payload, players } = {}) {
   }
 
   const nextCalled = [...state.calledNumbers, number];
+  const prevCallHistory = Array.isArray(state.callHistory) ? state.callHistory : [];
+  const nextCallHistory = [...prevCallHistory, { number, bySeat: seat }];
   const nextCrossed = [[...state.crossedNumbers[0]], [...state.crossedNumbers[1]]];
   const nextCompleted = [[...state.completedLines[0]], [...state.completedLines[1]]];
 
@@ -293,6 +297,7 @@ function handleAction({ state, seat, action, payload, players } = {}) {
     crossedNumbers: nextCrossed,
     completedLines: nextCompleted,
     calledNumbers: nextCalled,
+    callHistory: nextCallHistory,
     lastCall,
   };
 
@@ -365,6 +370,7 @@ function serializeForPlayer(state, seat) {
 
   return {
     status: state.status,
+    starterSeat: state.starterSeat ?? 0,
     turnSeat: state.turnSeat,
     winnerSeat: state.winnerSeat,
     winnerSeats: [...(state.winnerSeats || [])],
@@ -375,6 +381,7 @@ function serializeForPlayer(state, seat) {
     targetLines: state.targetLines,
     roundNumber: state.roundNumber || 1,
     calledNumbers: [...state.calledNumbers],
+    callHistory: Array.isArray(state.callHistory) ? state.callHistory.map((c) => ({ ...c })) : [],
     lastCall: state.lastCall ? { ...state.lastCall } : null,
     viewerSeat: seat,
     boards,

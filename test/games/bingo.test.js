@@ -335,7 +335,38 @@ test('bingo plugin integrates cleanly with GameRegistry and HubRoomManager', () 
 
   const s1View = rooms.serializeForPlayer(room, 1);
   assert.equal(s1View.game.state.lastCall.number, callNum);
+  assert.equal(s1View.game.state.starterSeat, 0);
+  assert.deepEqual(s1View.game.state.callHistory, [{ number: callNum, bySeat: 0 }]);
   assert.equal(s1View.game.state.partner.crossedCount, 1);
   assert.equal(s1View.game.state.boards[0], null);
   assert.ok(p1.token);
+});
+
+test('bingo callHistory tracks alternating caller seats accurately', () => {
+  const state = bingo.initState({
+    settings: { gridSize: 5, maxNumber: 25, targetLines: 5 },
+    players: PLAYERS,
+    starterSeat: 1,
+    roundNumber: 2,
+  });
+  assert.equal(state.starterSeat, 1);
+  assert.deepEqual(state.callHistory, []);
+
+  const n1 = state.boards[1][0];
+  const r1 = bingo.handleAction({ state, seat: 1, action: 'call', payload: { number: n1 }, players: PLAYERS });
+  assert.deepEqual(r1.state.callHistory, [{ number: n1, bySeat: 1 }]);
+
+  const n2 = r1.state.boards[0].find((n) => n !== n1);
+  const r2 = bingo.handleAction({ state: r1.state, seat: 0, action: 'call', payload: { number: n2 }, players: PLAYERS });
+  assert.deepEqual(r2.state.callHistory, [
+    { number: n1, bySeat: 1 },
+    { number: n2, bySeat: 0 },
+  ]);
+
+  const view0 = bingo.serializeForPlayer(r2.state, 0);
+  assert.equal(view0.starterSeat, 1);
+  assert.deepEqual(view0.callHistory, [
+    { number: n1, bySeat: 1 },
+    { number: n2, bySeat: 0 },
+  ]);
 });
