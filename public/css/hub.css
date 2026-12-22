@@ -441,19 +441,28 @@ button { cursor: pointer; }
 
 .score-name {
   font-weight: 800;
-  font-size: 0.95rem;
+  font-size: 0.94rem;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.score-player.p1 .score-name {
+  justify-content: flex-end;
+}
+.score-name-text {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 .you-tag {
-  font-size: 0.65rem;
+  flex-shrink: 0;
+  font-size: 0.62rem;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding: 2px 6px;
+  letter-spacing: 0.05em;
+  padding: 2px 5px;
   border-radius: 6px;
   background: var(--surface-soft);
   color: var(--ink-muted);
@@ -1013,7 +1022,7 @@ button { cursor: pointer; }
 .history-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 10px; border-bottom: 1px solid var(--border); font-size: 0.85rem; gap: 8px; }
 
 /* Playlist picker */
-.playlist-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+.playlist-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; max-height: 46vh; overflow-y: auto; padding-right: 2px; }
 .playlist-opt { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 11px; border: 1.5px solid var(--border); background: var(--surface-soft); font-weight: 700; font-size: 0.9rem; }
 .playlist-opt.picked { border-color: var(--plum); background: var(--plum-soft); }
 
@@ -1176,8 +1185,8 @@ button { cursor: pointer; }
 @media (max-width: 720px) {
   .profile-row { grid-template-columns: 1fr; }
   .app-shell { padding: 12px 12px 104px; }
-  .scoreboard-bar { padding: 10px 12px; }
-  .score-name { max-width: 90px; }
+  .scoreboard-bar { padding: 10px 12px; gap: 8px; }
+  .score-name-text { max-width: 78px; }
   .games-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .game-card { padding: 13px; }
   .leave-btn span { display: inline; }
@@ -1212,6 +1221,7 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 520px) {
+  .toast-container { top: 106px; }
   .topbar {
     flex-wrap: wrap;
     row-gap: 8px;

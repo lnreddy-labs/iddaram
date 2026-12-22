@@ -297,14 +297,14 @@ function getSessionKey(code) {
 
 function saveSession(code, token) {
   try {
+    // Use sessionStorage so refresh reconnects cleanly while two tabs in one browser stay two separate players!
     sessionStorage.setItem(getSessionKey(code), token);
-    localStorage.setItem(getSessionKey(code), token);
   } catch (_) {}
 }
 
 function loadSession(code) {
   try {
-    return sessionStorage.getItem(getSessionKey(code)) || localStorage.getItem(getSessionKey(code)) || '';
+    return sessionStorage.getItem(getSessionKey(code)) || '';
   } catch (_) {
     return '';
   }
@@ -573,7 +573,7 @@ function renderScoreboardInto(el) {
       </div>
       <div style="min-width:0;">
         <div class="score-name">
-          ${escapeHtml(p.name)}
+          <span class="score-name-text">${escapeHtml(p.name)}</span>
           ${isMe ? '<span class="you-tag">you</span>' : ''}
         </div>
         <div style="font-size:0.74rem;color:var(--ink-soft);font-weight:600;">${statusText(p)}</div>
@@ -1224,13 +1224,17 @@ function drawWheel(candidates, angleRad = 0) {
     ctx.rotate(start + slice / 2);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`${g?.icon || ''} ${(g?.name || id).slice(0, 12)}`, radius - 14, 5);
+    const fontSize = candidates.length > 10 ? 10 : candidates.length > 7 ? 11.5 : 13;
+    const maxChars = candidates.length > 10 ? 9 : 11;
+    const rawName = g?.name || id;
+    const label = rawName.length > maxChars ? `${rawName.slice(0, maxChars - 1)}…` : rawName;
+    ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(`${g?.icon || ''} ${label}`, radius - 9, Math.round(fontSize / 3));
     ctx.restore();
   });
 
   ctx.beginPath();
-  ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+  ctx.arc(cx, cy, candidates.length > 10 ? 14 : 18, 0, Math.PI * 2);
   ctx.fillStyle = '#FAF7F2';
   ctx.fill();
 }
@@ -1647,7 +1651,7 @@ function wireUI() {
     socket.emit('hub:chat', { code: state.roomCode, token: state.token, text });
   });
 
-  // Modals close
+  // Modals close (click ✕, backdrop, or Escape key)
   document.querySelectorAll('[data-close]').forEach((btn) => {
     btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
   });
@@ -1655,6 +1659,14 @@ function wireUI() {
     bg.addEventListener('click', (e) => {
       if (e.target === bg) bg.classList.add('hidden');
     });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    closeAllModals();
+    if (state.chatOpen) {
+      state.chatOpen = false;
+      $('chat-drawer')?.classList.add('hidden');
+    }
   });
 
   // Theme modal
