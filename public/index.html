@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Iddaram — Two-Player Couple Games Hub</title>
-  <meta name="description" content="One cozy room for two players to play Bingo, Connect Four, Battleship, Word Duel, Dots & Boxes, SOS, Tic-Tac-Toe, and more online." />
+  <title>Iddaram — Play Games Together</title>
+  <meta name="description" content="Play Bingo, Connect Four, Battleship, Word Duel, Dots & Boxes, SOS, Tic-Tac-Toe, and Rock Paper Scissors online with your partner." />
   <meta name="theme-color" content="#E05A47" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -40,95 +40,115 @@
         <button type="button" class="icon-btn" id="history-btn" title="Stats & History" aria-label="Stats and History">📊</button>
         <button type="button" class="icon-btn" id="theme-btn" title="Themes & Settings" aria-label="Themes and Settings">🎨</button>
         <button type="button" class="icon-btn" id="sound-toggle-btn" title="Mute / Unmute" aria-label="Toggle sound">🔊</button>
-        <button type="button" class="icon-btn hidden" id="leave-room-btn" title="Leave room" aria-label="Leave room">🚪</button>
+        <button type="button" class="icon-btn leave-btn hidden" id="leave-room-btn" aria-label="Leave room">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span>Leave</span>
+        </button>
       </div>
     </header>
 
     <main class="main-content">
-      <!-- HOME / JOIN VIEW -->
+      <!-- HOME VIEW (Game-First + Single Smart Profile) -->
       <section id="view-home" class="view">
         <div class="hero">
-          <div class="eyebrow">Real-time Two-Player Games Hub</div>
-          <h1>One cozy room.<br /><em>All</em> your favorite games.</h1>
+          <div class="eyebrow">Made for two</div>
+          <h1>Pick a game.<br />Play <em>together</em> online.</h1>
           <p class="hero-sub">
-            Share one link with your partner and play Bingo, Connect Four, Battleship, Word Duel, Dots &amp; Boxes, SOS, and more — together, from anywhere.
+            Enter your name once, then tap any game to invite your partner — or enter a room code to join theirs.
           </p>
         </div>
 
-        <div class="home-grid">
-          <div class="card">
-            <span class="card-badge badge-p0">Host a Night</span>
-            <h2>Create a Room</h2>
-            <p class="card-desc">Start one room and hop between games all evening.</p>
-            <form id="create-form">
-              <div class="field">
-                <label for="create-name">Your name</label>
-                <input id="create-name" class="input" type="text" maxlength="20" placeholder="e.g. Hari" required />
-              </div>
-              <div class="field">
-                <label>Pick an avatar</label>
-                <div class="avatar-strip" id="create-avatars"></div>
-              </div>
-              <div class="field">
-                <label for="create-couple-key">Couple Key <span>optional · syncs H2H stats</span></label>
-                <input id="create-couple-key" class="input" type="text" maxlength="32" placeholder="e.g. hari-priya" />
-              </div>
-              <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Create Room →</button>
-              <div id="create-error" class="form-error hidden"></div>
-            </form>
+        <!-- Auto-shown when opening an invite link ?room=ABC123 -->
+        <div id="invite-preview" class="invite-preview hidden"></div>
+
+        <!-- Single crisp setup bar -->
+        <div class="card profile-card">
+          <div class="mode-tabs" role="tablist">
+            <button type="button" class="mode-tab active" id="tab-start" role="tab" aria-selected="true">Start a Game</button>
+            <button type="button" class="mode-tab" id="tab-join" role="tab" aria-selected="false">Join with Code</button>
           </div>
 
-          <div class="card">
-            <span class="card-badge badge-p1">Join Partner</span>
-            <h2>Enter a Room</h2>
-            <p class="card-desc">Have a 6-character code or invite link?</p>
-            <form id="join-form">
-              <div class="field">
-                <label for="join-code">Room code</label>
+          <div class="profile-row">
+            <div class="field profile-name-field">
+              <label for="player-name">Your name</label>
+              <input id="player-name" class="input" type="text" maxlength="20" placeholder="e.g. Hari or Priya" required />
+            </div>
+            <div class="field profile-avatar-field">
+              <label>Avatar</label>
+              <div class="avatar-strip" id="player-avatars"></div>
+            </div>
+          </div>
+
+          <div id="panel-join" class="join-panel hidden">
+            <form id="join-form" class="join-form-row">
+              <div class="field" style="flex:1;margin-bottom:0;">
+                <label for="join-code">Partner's 6-character code</label>
                 <input id="join-code" class="input input-code" type="text" maxlength="6" placeholder="ABC123" autocomplete="off" required />
               </div>
-              <div class="field">
-                <label for="join-name">Your name</label>
-                <input id="join-name" class="input" type="text" maxlength="20" placeholder="e.g. Priya" required />
-              </div>
-              <div class="field">
-                <label>Pick an avatar</label>
-                <div class="avatar-strip" id="join-avatars"></div>
-              </div>
-              <button type="submit" class="btn btn-secondary btn-lg" style="width:100%;">Join Room →</button>
-              <div id="join-error" class="form-error hidden"></div>
+              <button type="submit" class="btn btn-secondary btn-lg join-submit-btn">Join Partner →</button>
             </form>
+            <div id="join-room-hint" class="join-room-hint hidden"></div>
+            <div id="join-error" class="form-error hidden"></div>
+          </div>
+
+          <div id="panel-start" class="start-panel">
+            <div class="start-hint">
+              <span>Tap any game below to start right away, or create a room to browse together:</span>
+              <button type="button" class="btn btn-primary btn-sm" id="quick-create-btn">Create Room</button>
+            </div>
+            <details class="couple-key-details">
+              <summary>Track shared history across devices? (optional Couple Key)</summary>
+              <div class="field" style="margin-top:10px;margin-bottom:0;">
+                <input id="create-couple-key" class="input" type="text" maxlength="32" placeholder="e.g. hari-priya" />
+              </div>
+            </details>
+            <div id="create-error" class="form-error hidden"></div>
           </div>
         </div>
 
         <div class="preview-shelf">
           <div class="preview-shelf-head">
-            <h3>Wave 1 Game Shelf</h3>
+            <h3>Choose a Game</h3>
             <span id="preview-count">Loading…</span>
           </div>
           <div id="preview-games-grid" class="games-grid"></div>
         </div>
       </section>
 
-      <!-- ROOM HUB / LOBBY VIEW -->
+      <!-- ROOM LOBBY VIEW -->
       <section id="view-lobby" class="view hidden">
         <div id="scoreboard-slot"></div>
 
-        <div id="waiting-banner" class="waiting-banner hidden">
-          <div>
-            <strong>Waiting for your partner to join…</strong>
-            <span>Share room code <strong id="waiting-code">------</strong> or send the invite link!</span>
+        <!-- Focused Waiting Card (shown until partner joins) -->
+        <div id="waiting-banner" class="waiting-card hidden">
+          <div class="waiting-card-main">
+            <span class="waiting-badge">Waiting for partner</span>
+            <h2 id="waiting-title">Share this code to start playing</h2>
+            <p id="waiting-subtitle">Once your partner joins, your game is ready to go.</p>
+          </div>
+          <div class="waiting-code-box">
+            <span class="waiting-code-label">ROOM CODE</span>
+            <strong id="waiting-code" class="waiting-code-val">------</strong>
           </div>
           <div class="waiting-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="copy-invite-btn">Copy Invite Link</button>
-            <button type="button" class="btn btn-soft btn-sm" id="share-invite-btn">Share</button>
+            <button type="button" class="btn btn-primary" id="copy-invite-btn">Copy Invite Link</button>
+            <button type="button" class="btn btn-soft" id="share-invite-btn">Share</button>
+            <button type="button" class="btn btn-ghost" id="waiting-change-btn" title="Pick a different game">Pick Game</button>
           </div>
         </div>
 
-        <div id="launch-panel" class="launch-panel hidden"></div>
+        <!-- Selected Game Prompt (when both players are in lobby & one picked a game) -->
+        <div id="partner-pick-banner" class="partner-pick-banner hidden"></div>
 
         <div class="shelf-toolbar">
-          <div id="filter-pills" class="filter-pills"></div>
+          <div>
+            <h3 class="lobby-shelf-title">All Games</h3>
+            <div id="filter-pills" class="filter-pills"></div>
+          </div>
           <div class="shelf-actions">
             <button type="button" class="btn btn-soft btn-sm" id="wheel-btn">🎡 Spin Wheel</button>
             <button type="button" class="btn btn-soft btn-sm" id="playlist-btn">🏆 Game Night</button>
@@ -149,7 +169,7 @@
 
         <div class="game-toolbar">
           <div class="game-toolbar-left">
-            <button type="button" class="btn btn-soft btn-sm" id="switch-game-btn">← Games</button>
+            <button type="button" class="btn btn-soft btn-sm" id="switch-game-btn">← All Games</button>
             <span class="game-toolbar-title" id="active-game-title">Game</span>
             <span id="turn-timer-pill" class="timer-pill hidden">30s</span>
           </div>
@@ -165,7 +185,7 @@
     </main>
   </div>
 
-  <!-- Floating social dock (visible inside room) -->
+  <!-- Floating social dock (visible when both players are in room) -->
   <div id="social-dock" class="social-dock hidden">
     <button type="button" class="react-btn" data-react="❤️" aria-label="Send heart">❤️</button>
     <button type="button" class="react-btn" data-react="😂" aria-label="Send laugh">😂</button>
@@ -174,7 +194,7 @@
     <button type="button" class="react-btn" data-react="🥺" aria-label="Send cute">🥺</button>
     <span class="dock-divider"></span>
     <button type="button" class="chat-toggle-btn" id="chat-toggle-btn">
-      💬 Chat
+      <span>💬</span><span>Chat</span>
       <span id="chat-unread" class="unread-badge hidden">0</span>
     </button>
   </div>
@@ -198,11 +218,36 @@
     </form>
   </aside>
 
+  <!-- Modal: Game Setup (clean focused launch!) -->
+  <div id="modal-game-setup" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div id="setup-head-title" style="display:flex;align-items:center;gap:10px;"></div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-game-setup">✕</button>
+      </div>
+      <p id="setup-desc" class="card-desc"></p>
+      <div id="setup-settings" class="settings-row" style="margin-bottom:18px;"></div>
+      <div id="setup-actions" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Leave Room Confirmation (replaces blocked native confirm) -->
+  <div id="modal-leave" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:380px;text-align:center;">
+      <h3 style="font-family:var(--font-display);font-size:1.35rem;margin:0 0 8px;">Leave this room?</h3>
+      <p id="leave-modal-desc" class="card-desc" style="margin-bottom:18px;">You can always rejoin with a new code later.</p>
+      <div style="display:flex;gap:10px;justify-content:center;">
+        <button type="button" class="btn btn-soft" data-close="modal-leave">Stay</button>
+        <button type="button" class="btn btn-danger" id="confirm-leave-btn">Leave Room</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Themes & Room Settings -->
   <div id="modal-theme" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>Appearance & Room</h3>
+        <h3>Appearance &amp; Settings</h3>
         <button type="button" class="btn btn-ghost btn-sm" data-close="modal-theme">✕</button>
       </div>
       <div class="field">

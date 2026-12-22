@@ -256,6 +256,19 @@ function attachSocketHandlers(io, rooms, store) {
       cb?.({ ok: true });
     });
 
+    socket.on('room:leave', (payload = {}, cb) => {
+      const res = rooms.leaveRoom(payload.code, payload.token);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      socket.leave(res.code);
+      if (!res.deleted && res.room) {
+        emitRoomState(res.room, 'player:left', {
+          name: res.leftName,
+          avatar: res.leftAvatar,
+        });
+      }
+      cb?.({ ok: true, deleted: Boolean(res.deleted) });
+    });
+
     socket.on('disconnect', () => {
       const info = rooms.disconnectSocket(socket.id);
       if (info) {

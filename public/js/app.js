@@ -10,7 +10,7 @@ import {
   importHistoryJSON,
 } from './history.js';
 
-const DEFAULT_TITLE = 'Iddaram — Two-Player Couple Games Hub';
+const DEFAULT_TITLE = 'Iddaram — Play Games Together';
 const CATEGORIES = ['All', 'Favorites', 'Quick', 'Strategy', 'Word', 'Classic'];
 
 const socket = io();
@@ -20,6 +20,8 @@ const state = {
   gamesById: new Map(),
   avatars: ['🦊', '🐻', '🐼', '🐰', '🐱', '🐶', '🐨', '🦋', '🌸', '🍓', '☕', '🌙', '⭐', '🔥', '🎮', '💖'],
   prefs: loadPrefs(),
+  homeMode: 'start', // 'start' | 'join'
+  myAvatar: '🦊',
   room: null,
   token: null,
   roomCode: null,
@@ -36,14 +38,17 @@ const state = {
   wheelChosenGameId: null,
   wheelAngle: 0,
   playlistPicked: [],
-  dbMode: 'memory',
+  setupGameId: null,
+  lastCelebrateAt: 0,
+  lastEndSoundAt: 0,
 };
+
+state.myAvatar = state.prefs.avatar || '🦊';
 
 // Apply saved theme immediately
 document.documentElement.dataset.mode = state.prefs.mode || 'light';
 document.documentElement.dataset.palette = state.prefs.palette || 'coral-teal';
 
-// Helpers
 const $ = (id) => document.getElementById(id);
 
 function escapeHtml(str) {
@@ -65,6 +70,23 @@ function showToast(msg) {
     el.style.transition = 'opacity 0.25s ease';
     setTimeout(() => el.remove(), 260);
   }, 2400);
+}
+
+// Rate-limited celebration helpers (prevents double audio/confetti from game + hub)
+function celebrateConfetti(count = 110) {
+  const now = Date.now();
+  if (now - state.lastCelebrateAt < 1200) return;
+  state.lastCelebrateAt = now;
+  launchConfetti(count);
+}
+
+function playEndSound(kind) {
+  const now = Date.now();
+  if (now - state.lastEndSoundAt < 1400) return;
+  state.lastEndSoundAt = now;
+  if (kind === 'win') audio.win();
+  else if (kind === 'tie') audio.tie();
+  else audio.lose();
 }
 
 function spawnReaction(item, label) {
@@ -119,13 +141,20 @@ function loadSession(code) {
   }
 }
 
+function clearSession(code) {
+  if (!code) return;
+  try {
+    sessionStorage.removeItem(getSessionKey(code));
+    localStorage.removeItem(getSessionKey(code));
+  } catch (_) {}
+}
+
 function updateUrl() {
   const url = new URL(window.location.href);
   if (state.roomCode) {
     url.searchParams.set('room', state.roomCode);
-    if (state.room?.selectedGameId) {
-      url.searchParams.set('game', state.room.selectedGameId);
-    }
+    if (state.room?.selectedGameId) url.searchParams.set('game', state.room.selectedGameId);
+    else url.searchParams.delete('game');
   } else {
     url.searchParams.delete('room');
     url.searchParams.delete('game');
@@ -142,29 +171,133 @@ function inviteUrl() {
   return url.toString();
 }
 
-// Avatar pickers
-function renderAvatarPicker(containerId, defaultAvatar, onPick) {
-  const el = $(containerId);
+function getPlayerName() {
+  const raw = $('player-name')?.value?.trim() || state.prefs.name || '';
+  if (!raw) {
+    $('player-name')?.focus();
+    showToast('Enter your name first!');
+    return '';
+  }
+  state.prefs = savePrefs({ name: raw, avatar: state.myAvatar });
+  return raw;
+}
+
+function setHomeMode(mode) {
+  state.homeMode = mode;
+  $('tab-start').classList.toggle('active', mode === 'start');
+  $('tab-start').setAttribute('aria-selected', mode === 'start' ? 'true' : 'false');
+  $('tab-join').classList.toggle('active', mode === 'join');
+  $('tab-join').setAttribute('aria-selected', mode === 'join' ? 'true' : 'false');
+  $('panel-start').classList.toggle('hidden', mode !== 'start');
+  $('panel-join').classList.toggle('hidden', mode !== 'join');
+}
+
+async function lookupRoomPreview(code, targetHintEl) {
+  const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (clean.length < 6) {
+    targetHintEl?.classList.add('hidden');
+    return null;
+  }
+  try {
+    const res = await fetch(`/api/rooms/${clean}`);
+    if (!res.ok) {
+      if (targetHintEl) {
+        targetHintEl.textContent = 'No open room found with that code.';
+        targetHintEl.classList.remove('hidden');
+      }
+      return null;
+    }
+    const data = await res.json();
+    const g = data.selectedGameId ? state.gamesById.get(data.selectedGameId) : null;
+    if (targetHintEl) {
+      targetHintEl.textContent = data.playerCount >= 2
+        ? `${data.hostName || 'Someone'}'s room is currently full (2/2).`
+        : `Ready to join ${data.hostAvatar || ''} ${data.hostName || 'your partner'}${g ? ` · ${g.icon} ${g.name}` : ''}!`;
+      targetHintEl.classList.remove('hidden');
+    }
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
+function renderAvatarPicker() {
+  const el = $('player-avatars');
   if (!el) return;
-  let picked = defaultAvatar;
   el.innerHTML = state.avatars
-    .slice(0, 10)
-    .map((av) => `<button type="button" class="avatar-opt${av === picked ? ' selected' : ''}" data-av="${av}">${av}</button>`)
+    .slice(0, 8)
+    .map((av) => `<button type="button" class="avatar-opt${av === state.myAvatar ? ' selected' : ''}" data-av="${av}">${av}</button>`)
     .join('');
   el.querySelectorAll('.avatar-opt').forEach((btn) => {
     btn.addEventListener('click', () => {
-      picked = btn.dataset.av;
+      state.myAvatar = btn.dataset.av;
+      state.prefs = savePrefs({ avatar: state.myAvatar });
       el.querySelectorAll('.avatar-opt').forEach((b) => b.classList.toggle('selected', b === btn));
-      onPick(picked);
       audio.click();
     });
   });
 }
 
-let createAvatar = state.prefs.avatar || '🦊';
-let joinAvatar = state.prefs.avatar || '🐰';
+// Create room helper (used by both clicking any Home game card & "Create Room")
+function createRoomWithGame(preferredGameId = '') {
+  const name = getPlayerName();
+  if (!name) return;
+  const coupleKey = $('create-couple-key')?.value?.trim() || state.prefs.coupleKey || '';
+  if (coupleKey) state.prefs = savePrefs({ coupleKey });
+  $('create-error').classList.add('hidden');
+  socket.emit('room:create', { name, avatar: state.myAvatar, coupleKey, gameId: preferredGameId }, (res) => {
+    if (!res?.ok) {
+      $('create-error').textContent = res?.error || 'Could not create room.';
+      $('create-error').classList.remove('hidden');
+      return;
+    }
+    state.token = res.token;
+    state.room = res.state;
+    state.roomCode = res.state.code;
+    saveSession(state.roomCode, state.token);
+    audio.score();
+    renderRoom(null);
+  });
+}
 
-// Rendering Scoreboard
+// Clean Leave Room (notifies server, clears token, resets URL)
+function performLeaveRoom() {
+  const code = state.roomCode;
+  const token = state.token;
+  $('modal-leave').classList.add('hidden');
+  if (code && token) {
+    socket.emit('room:leave', { code, token });
+  }
+  clearSession(code);
+  state.room = null;
+  state.roomCode = null;
+  state.token = null;
+  state.chatOpen = false;
+  state.unreadChat = 0;
+  state.lastTurnMine = null;
+  state.setupGameId = null;
+  $('modal-game-setup').classList.add('hidden');
+  $('invite-preview').classList.add('hidden');
+  updateUrl();
+  renderRoom(null);
+  showToast('Left the room');
+}
+
+function requestLeaveRoom() {
+  if (!state.room) return;
+  // If alone in lobby, leave immediately with zero friction!
+  if (state.room.players.length < 2 && state.room.status === 'lobby') {
+    performLeaveRoom();
+    return;
+  }
+  $('leave-modal-desc').textContent =
+    state.room.status === 'playing'
+      ? 'This will end the current game and return your partner to the lobby.'
+      : 'Your partner will be notified that you left the room.';
+  $('modal-leave').classList.remove('hidden');
+}
+
+// Rendering Scoreboard (FIXED: "Your turn" vs "Their turn")
 function renderScoreboardInto(el) {
   if (!state.room || !el) return;
   const r = state.room;
@@ -174,6 +307,14 @@ function renderScoreboardInto(el) {
   const ties = r.score?.ties || 0;
   const leader = wins[0] > wins[1] ? 0 : wins[1] > wins[0] ? 1 : -1;
   const turnSeat = r.status === 'playing' ? r.game?.state?.turnSeat : null;
+
+  const statusText = (p) => {
+    if (!r.players[p.seat]) return 'Invite pending';
+    if (r.status === 'playing' && turnSeat === p.seat) {
+      return p.seat === r.mySeat ? 'Your turn' : 'Their turn';
+    }
+    return p.connected ? 'Online' : 'Reconnecting…';
+  };
 
   const playerBlock = (p, cls) => `
     <div class="score-player ${cls} ${turnSeat === p.seat ? 'is-turn' : ''}">
@@ -187,9 +328,7 @@ function renderScoreboardInto(el) {
           ${escapeHtml(p.name)}
           ${r.mySeat === p.seat ? '<span class="you-tag">you</span>' : ''}
         </div>
-        <div style="font-size:0.74rem;color:var(--ink-soft);font-weight:600;">
-          ${r.status === 'playing' && turnSeat === p.seat ? 'Your turn' : r.players[p.seat] ? (p.connected ? 'Online' : 'Reconnecting…') : 'Invite pending'}
-        </div>
+        <div style="font-size:0.74rem;color:var(--ink-soft);font-weight:600;">${statusText(p)}</div>
       </div>
     </div>
   `;
@@ -218,21 +357,24 @@ function getFilteredGames() {
   return state.games.filter((g) => (g.category || []).includes(state.activeFilter));
 }
 
-function buildGameCardHtml(g, { interactive = false, selected = false, isFav = false } = {}) {
-  const tags = (g.category || []).slice(0, 2).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+function buildGameCardHtml(g, { showFav = false, selected = false, isFav = false, cta = 'Play →' } = {}) {
+  const tags = (g.category || []).slice(0, 1).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
   return `
-    <div class="game-card${selected ? ' selected' : ''}" data-game-id="${g.id}" ${interactive ? 'role="button" tabindex="0"' : ''}>
+    <div class="game-card${selected ? ' selected' : ''}" data-game-id="${g.id}" role="button" tabindex="0">
       <div class="game-card-top">
         <div class="game-icon accent-${escapeHtml(g.accent || 'coral')}">${escapeHtml(g.icon || '🎮')}</div>
-        ${interactive ? `<button type="button" class="fav-btn${isFav ? ' active' : ''}" data-fav="${g.id}" aria-label="Toggle favorite">${isFav ? '★' : '☆'}</button>` : ''}
+        ${showFav ? `<button type="button" class="fav-btn${isFav ? ' active' : ''}" data-fav="${g.id}" aria-label="Toggle favorite">${isFav ? '★' : '☆'}</button>` : ''}
       </div>
       <div>
         <h4 class="game-title">${escapeHtml(g.name)}</h4>
         <p class="game-tagline">${escapeHtml(g.tagline || g.description || '')}</p>
       </div>
       <div class="game-meta-row">
-        <span class="tag">⏱ ${escapeHtml(g.duration || '3 min')}</span>
-        ${tags}
+        <div class="game-tags">
+          <span class="tag">⏱ ${escapeHtml(g.duration || '3 min')}</span>
+          ${tags}
+        </div>
+        <span class="card-play-cta">${cta}</span>
       </div>
     </div>
   `;
@@ -240,7 +382,16 @@ function buildGameCardHtml(g, { interactive = false, selected = false, isFav = f
 
 function renderPreviewShelf() {
   $('preview-count').textContent = `${state.games.length} games ready`;
-  $('preview-games-grid').innerHTML = state.games.map((g) => buildGameCardHtml(g, { interactive: false })).join('');
+  const grid = $('preview-games-grid');
+  grid.innerHTML = state.games.map((g) => buildGameCardHtml(g, { cta: 'Play →' })).join('');
+  grid.querySelectorAll('.game-card').forEach((card) => {
+    const startThis = () => {
+      audio.pop();
+      createRoomWithGame(card.dataset.gameId);
+    };
+    card.addEventListener('click', startThis);
+    card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startThis(); } });
+  });
 }
 
 function renderFilterPills() {
@@ -268,21 +419,26 @@ function renderGamesGrid() {
   grid.innerHTML = list
     .map((g) =>
       buildGameCardHtml(g, {
-        interactive: true,
+        showFav: true,
         selected: state.room?.selectedGameId === g.id,
         isFav: favs.has(g.id),
+        cta: state.room?.players.length >= 2 ? 'Play →' : 'Pick →',
       })
     )
     .join('');
 
   grid.querySelectorAll('.game-card').forEach((card) => {
     const id = card.dataset.gameId;
+    const openSetup = () => {
+      audio.click();
+      state.setupGameId = id;
+      socket.emit('game:select', { code: state.roomCode, token: state.token, gameId: id });
+      renderGameSetupModal(id);
+      $('modal-game-setup').classList.remove('hidden');
+    };
     card.addEventListener('click', (e) => {
       if (e.target.closest('.fav-btn')) return;
-      audio.click();
-      socket.emit('game:select', { code: state.roomCode, token: state.token, gameId: id }, (res) => {
-        if (!res?.ok && res?.error) showToast(res.error);
-      });
+      openSetup();
     });
   });
 
@@ -294,19 +450,22 @@ function renderGamesGrid() {
   });
 }
 
-function renderLaunchPanel() {
-  const panel = $('launch-panel');
-  const gameId = state.room?.selectedGameId;
-  const meta = gameId ? state.gamesById.get(gameId) : null;
-  if (!meta) {
-    panel.classList.add('hidden');
-    return;
-  }
-  panel.classList.remove('hidden');
-  const curSettings = { ...(meta.defaultSettings || {}), ...(state.room?.gameSettings || {}) };
-  const ready = state.room.players.length >= 2;
+function renderGameSetupModal(gameId) {
+  const meta = state.gamesById.get(gameId);
+  if (!meta) return;
+  const curSettings = {
+    ...(meta.defaultSettings || {}),
+    ...(state.room?.selectedGameId === gameId ? state.room?.gameSettings || {} : {}),
+  };
+  const ready = (state.room?.players?.length || 0) >= 2;
 
-  const schemaHtml = (meta.settingSchema || [])
+  $('setup-head-title').innerHTML = `
+    <div class="game-icon accent-${escapeHtml(meta.accent || 'coral')}">${escapeHtml(meta.icon || '🎮')}</div>
+    <h3>${escapeHtml(meta.name)}</h3>
+  `;
+  $('setup-desc').textContent = meta.description || meta.tagline || '';
+
+  $('setup-settings').innerHTML = (meta.settingSchema || [])
     .map((field) => {
       const opts = (field.options || [])
         .map((opt) => {
@@ -323,23 +482,7 @@ function renderLaunchPanel() {
     })
     .join('');
 
-  panel.innerHTML = `
-    <div class="launch-head">
-      <div class="launch-title-group">
-        <div class="game-icon accent-${escapeHtml(meta.accent || 'coral')}">${escapeHtml(meta.icon || '🎮')}</div>
-        <div>
-          <h3>${escapeHtml(meta.name)}</h3>
-          <p>${escapeHtml(meta.description || meta.tagline || '')}</p>
-        </div>
-      </div>
-      <button type="button" class="btn btn-primary btn-lg" id="start-game-btn" ${ready ? '' : 'disabled'}>
-        ${ready ? 'Play Together →' : 'Waiting for Partner…'}
-      </button>
-    </div>
-    ${schemaHtml ? `<div class="settings-row">${schemaHtml}</div>` : ''}
-  `;
-
-  panel.querySelectorAll('.seg-btn').forEach((btn) => {
+  $('setup-settings').querySelectorAll('.seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       audio.click();
       const key = btn.dataset.key;
@@ -351,11 +494,19 @@ function renderLaunchPanel() {
     });
   });
 
-  $('start-game-btn')?.addEventListener('click', () => {
+  $('setup-actions').innerHTML = ready
+    ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
+    : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for partner…</button>`;
+
+  $('modal-start-btn')?.addEventListener('click', () => {
     audio.pop();
+    $('modal-game-setup').classList.add('hidden');
     socket.emit('game:start', { code: state.roomCode, token: state.token, gameId }, (res) => {
       if (!res?.ok && res?.error) showToast(res.error);
     });
+  });
+  $('setup-actions').querySelector('[data-close-setup]')?.addEventListener('click', () => {
+    $('modal-game-setup').classList.add('hidden');
   });
 }
 
@@ -385,6 +536,21 @@ function unmountCurrentGame() {
 }
 
 function makeGameContext() {
+  const safeAudio = {
+    click: () => audio.click(),
+    pop: () => audio.pop(),
+    drop: () => audio.drop(),
+    hit: () => audio.hit(),
+    miss: () => audio.miss(),
+    score: () => audio.score(),
+    error: () => audio.error(),
+    turnPing: () => audio.turnPing(),
+    tick: () => audio.tick(),
+    win: () => playEndSound('win'),
+    tie: () => playEndSound('tie'),
+    lose: () => playEndSound('lose'),
+  };
+
   return {
     sendAction(action, payload = {}) {
       return new Promise((resolve) => {
@@ -397,8 +563,8 @@ function makeGameContext() {
         });
       });
     },
-    audio,
-    confetti: launchConfetti,
+    audio: safeAudio,
+    confetti: celebrateConfetti,
     haptics,
     toast: showToast,
     get mySeat() { return state.room?.mySeat ?? 0; },
@@ -416,15 +582,14 @@ async function syncGameMount(lastEvent) {
     mount.innerHTML = `<div class="card" style="text-align:center;color:var(--ink-muted);">Loading ${escapeHtml(g.meta?.name || g.id)}…</div>`;
     try {
       const mod = await ensureGameModule(g.id);
-      if (state.room?.game?.id !== g.id) return; // navigated away while loading
+      if (state.room?.game?.id !== g.id) return;
       mount.innerHTML = '';
       state.mountedGameId = g.id;
       state.mountedModule = mod;
-      const ctx = makeGameContext();
-      mod.mount(mount, ctx, g.state, g.meta);
+      mod.mount(mount, makeGameContext(), g.state, g.meta);
     } catch (err) {
       console.error('Failed to mount game', g.id, err);
-      mount.innerHTML = `<div class="card">Could not load game module <code>${escapeHtml(g.id)}</code>.</div>`;
+      mount.innerHTML = `<div class="card">Could not load game <code>${escapeHtml(g.id)}</code>.</div>`;
     }
     return;
   }
@@ -461,12 +626,10 @@ function updateTimerLoop() {
     }
   };
   tick();
-  if (!state.timerInterval) {
-    state.timerInterval = setInterval(tick, 250);
-  }
+  if (!state.timerInterval) state.timerInterval = setInterval(tick, 250);
 }
 
-// Tab title turn indicator
+// Tab title alert
 function stopTitleFlash() {
   if (state.titleFlashInterval) {
     clearInterval(state.titleFlashInterval);
@@ -582,7 +745,7 @@ function renderResultBanner() {
     <div class="result-actions">
       ${extraBtn}
       <button type="button" class="btn btn-primary" id="rematch-btn" ${me?.rematchReady ? 'disabled' : ''}>${rematchLabel}</button>
-      <button type="button" class="btn btn-soft" id="result-switch-btn">Switch Game</button>
+      <button type="button" class="btn btn-soft" id="result-switch-btn">All Games</button>
     </div>
   `;
 
@@ -632,14 +795,16 @@ function updateUnreadBadge() {
   }
 }
 
-// Main view switcher
+// Main view renderer
 function renderRoom(lastEvent) {
   const r = state.room;
   const inRoom = Boolean(r);
+  const partnerPresent = inRoom && r.players.length >= 2;
+
   $('view-home').classList.toggle('hidden', inRoom);
   $('header-room-pill').classList.toggle('hidden', !inRoom);
   $('leave-room-btn').classList.toggle('hidden', !inRoom);
-  $('social-dock').classList.toggle('hidden', !inRoom);
+  $('social-dock').classList.toggle('hidden', !partnerPresent);
   $('room-timer-field')?.classList.toggle('hidden', !inRoom);
 
   if (!inRoom) {
@@ -656,7 +821,6 @@ function renderRoom(lastEvent) {
   updateUrl();
   renderChat();
 
-  // Sync timer option buttons
   document.querySelectorAll('#timer-options .seg-btn').forEach((btn) => {
     btn.classList.toggle('active', Number(btn.dataset.timer) === Number(r.turnTimerSec || 0));
   });
@@ -669,14 +833,52 @@ function renderRoom(lastEvent) {
     $('view-game').classList.add('hidden');
     renderScoreboardInto($('scoreboard-slot'));
 
-    const waiting = r.players.length < 2;
+    const waiting = !partnerPresent;
     $('waiting-banner').classList.toggle('hidden', !waiting);
     $('waiting-code').textContent = r.code;
+    const pickedMeta = r.selectedGameId ? state.gamesById.get(r.selectedGameId) : null;
+    if (waiting) {
+      $('waiting-title').textContent = pickedMeta
+        ? `Ready for ${pickedMeta.icon} ${pickedMeta.name}!`
+        : 'Share this code to start playing';
+      $('waiting-subtitle').textContent = pickedMeta
+        ? 'Send the link or code below to your partner. Once they join, tap Play!'
+        : 'Once your partner joins, pick any game below to start.';
+    }
+
+    // Highlight picked game when both players are in lobby
+    const pickBanner = $('partner-pick-banner');
+    if (partnerPresent && pickedMeta) {
+      pickBanner.classList.remove('hidden');
+      pickBanner.innerHTML = `
+        <span>${escapeHtml(pickedMeta.icon)} <strong>${escapeHtml(pickedMeta.name)}</strong> is ready to play!</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-soft btn-sm" id="banner-settings-btn">Options</button>
+          <button type="button" class="btn btn-primary btn-sm" id="banner-play-btn">Play Now →</button>
+        </div>
+      `;
+      $('banner-settings-btn')?.addEventListener('click', () => {
+        state.setupGameId = pickedMeta.id;
+        renderGameSetupModal(pickedMeta.id);
+        $('modal-game-setup').classList.remove('hidden');
+      });
+      $('banner-play-btn')?.addEventListener('click', () => {
+        audio.pop();
+        socket.emit('game:start', { code: state.roomCode, token: state.token, gameId: pickedMeta.id });
+      });
+    } else {
+      pickBanner.classList.add('hidden');
+    }
 
     renderFilterPills();
     renderGamesGrid();
-    renderLaunchPanel();
+
+    // Keep setup modal synced if open
+    if (state.setupGameId && !$('modal-game-setup').classList.contains('hidden')) {
+      renderGameSetupModal(state.setupGameId);
+    }
   } else {
+    $('modal-game-setup').classList.add('hidden');
     $('view-lobby').classList.add('hidden');
     $('view-game').classList.remove('hidden');
     renderScoreboardInto($('game-scoreboard-slot'));
@@ -758,27 +960,26 @@ function animateWheelTo(candidates, chosenIndex, chosenGameId) {
     const eased = 1 - Math.pow(1 - t, 3);
     state.wheelAngle = start + (end - start) * eased;
     drawWheel(candidates, state.wheelAngle);
-    if (t < 1) {
-      requestAnimationFrame(frame);
-    } else {
+    if (t < 1) requestAnimationFrame(frame);
+    else {
       state.wheelChosenGameId = chosenGameId;
       const g = state.gamesById.get(chosenGameId);
       $('wheel-result').textContent = `🎉 Picked: ${g?.icon || ''} ${g?.name || chosenGameId}!`;
       $('wheel-play-btn').classList.remove('hidden');
       audio.score();
-      launchConfetti(60);
+      celebrateConfetti(60);
     }
   }
   requestAnimationFrame(frame);
 }
 
-// History modal
+// History modal (friendly non-technical copy!)
 async function openHistoryModal() {
   $('modal-history').classList.remove('hidden');
   const coupleKey = state.room?.coupleKey || state.prefs.coupleKey || '';
   const local = summarizeLocal(loadLocalHistory());
   let stats = local;
-  let sourceText = 'Saved locally in this browser (add a Couple Key + free-tier Postgres DATABASE_URL to sync across devices!).';
+  let sourceText = 'Saved on this device. Add a Couple Key when creating a room to track shared scores.';
 
   if (coupleKey) {
     try {
@@ -786,9 +987,9 @@ async function openHistoryModal() {
       const data = await res.json();
       if (data.ok && data.stats && data.stats.total > 0) {
         stats = data.stats;
-        sourceText = `Synced for Couple Key "${coupleKey}" (${data.stats.mode === 'postgres' ? 'Cloud Postgres' : 'Local Server File'}).`;
+        sourceText = `Shared history for "${coupleKey}".`;
       } else {
-        sourceText = `Couple Key "${coupleKey}" — showing ${local.total} local matches (${data.stats?.mode || 'memory'} store ready).`;
+        sourceText = `Couple Key "${coupleKey}" — showing ${local.total} match${local.total === 1 ? '' : 'es'} from this device.`;
       }
     } catch (_) {}
   }
@@ -828,8 +1029,8 @@ socket.on('room:state', (nextRoom) => {
 
 socket.on('player:joined', (info) => {
   audio.score();
-  showToast(`${info.avatar} ${info.name} joined the room!`);
-  launchConfetti(45);
+  showToast(`${info.avatar} ${info.name} joined! Pick a game to play.`);
+  celebrateConfetti(45);
 });
 
 socket.on('player:reconnected', (info) => {
@@ -837,7 +1038,11 @@ socket.on('player:reconnected', (info) => {
 });
 
 socket.on('player:disconnected', (info) => {
-  showToast(`${info.name} disconnected — waiting for reconnect…`);
+  showToast(`${info.name} disconnected — waiting to reconnect…`);
+});
+
+socket.on('player:left', (info) => {
+  showToast(`${info.avatar || ''} ${info.name} left the room.`);
 });
 
 socket.on('game:started', () => {
@@ -851,13 +1056,13 @@ socket.on('game:event', (data) => {
     const r = state.room;
     const res = data.result;
     if (res.isTie) {
-      audio.tie();
+      playEndSound('tie');
     } else if (res.winnerSeat === r.mySeat) {
-      audio.win();
-      launchConfetti(140);
+      playEndSound('win');
+      celebrateConfetti(140);
       haptics([30, 40, 30]);
     } else {
-      audio.lose();
+      playEndSound('lose');
     }
     recordLocalMatch({
       gameId: data.gameId || r.game?.id,
@@ -877,8 +1082,10 @@ socket.on('hub:reaction', (data) => {
 });
 
 socket.on('hub:chat', (data) => {
-  if (!state.room) return;
-  state.room.chat = [...(state.room.chat || []), data.message].slice(-40);
+  if (!state.room || !data?.message) return;
+  const existing = state.room.chat || [];
+  if (existing.some((m) => m.id === data.message.id)) return;
+  state.room.chat = [...existing, data.message].slice(-40);
   renderChat();
   if (!state.chatOpen && data.message.seat !== state.room.mySeat) {
     state.unreadChat += 1;
@@ -905,46 +1112,28 @@ socket.on('game:undoResolved', (data) => {
 
 // Event Wiring
 function wireUI() {
-  // Prefill saved name / couple key
-  if (state.prefs.name) {
-    $('create-name').value = state.prefs.name;
-    $('join-name').value = state.prefs.name;
-  }
-  if (state.prefs.coupleKey) {
-    $('create-couple-key').value = state.prefs.coupleKey;
-  }
+  if (state.prefs.name) $('player-name').value = state.prefs.name;
+  if (state.prefs.coupleKey) $('create-couple-key').value = state.prefs.coupleKey;
 
-  // Create room
-  $('create-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = $('create-name').value.trim();
-    const coupleKey = $('create-couple-key').value.trim();
-    state.prefs = savePrefs({ name, avatar: createAvatar, coupleKey });
-    $('create-error').classList.add('hidden');
-    const urlGame = new URLSearchParams(window.location.search).get('game') || '';
-    socket.emit('room:create', { name, avatar: createAvatar, coupleKey, gameId: urlGame }, (res) => {
-      if (!res?.ok) {
-        $('create-error').textContent = res?.error || 'Could not create room.';
-        $('create-error').classList.remove('hidden');
-        return;
-      }
-      state.token = res.token;
-      state.room = res.state;
-      state.roomCode = res.state.code;
-      saveSession(state.roomCode, state.token);
-      audio.score();
-      renderRoom(null);
-    });
+  $('tab-start').addEventListener('click', () => { audio.click(); setHomeMode('start'); });
+  $('tab-join').addEventListener('click', () => { audio.click(); setHomeMode('join'); $('join-code').focus(); });
+
+  $('quick-create-btn').addEventListener('click', () => { audio.pop(); createRoomWithGame(''); });
+
+  $('join-code').addEventListener('input', () => {
+    const val = $('join-code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    $('join-code').value = val;
+    if (val.length === 6) lookupRoomPreview(val, $('join-room-hint'));
+    else $('join-room-hint').classList.add('hidden');
   });
 
-  // Join room
   $('join-form').addEventListener('submit', (e) => {
     e.preventDefault();
+    const name = getPlayerName();
+    if (!name) return;
     const code = $('join-code').value.trim().toUpperCase();
-    const name = $('join-name').value.trim();
-    state.prefs = savePrefs({ name, avatar: joinAvatar });
     $('join-error').classList.add('hidden');
-    socket.emit('room:join', { code, name, avatar: joinAvatar, token: loadSession(code) }, (res) => {
+    socket.emit('room:join', { code, name, avatar: state.myAvatar, token: loadSession(code) }, (res) => {
       if (!res?.ok) {
         $('join-error').textContent = res?.error || 'Could not join room.';
         $('join-error').classList.remove('hidden');
@@ -959,7 +1148,6 @@ function wireUI() {
     });
   });
 
-  // Header actions
   $('brand-btn').addEventListener('click', () => {
     if (state.room && state.room.status !== 'lobby') {
       socket.emit('game:lobby', { code: state.roomCode, token: state.token });
@@ -967,9 +1155,8 @@ function wireUI() {
   });
 
   const copyInvite = async () => {
-    const link = inviteUrl();
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(inviteUrl());
       showToast('Invite link copied!');
     } catch (_) {
       showToast(`Code: ${state.roomCode}`);
@@ -984,6 +1171,9 @@ function wireUI() {
       copyInvite();
     }
   });
+  $('waiting-change-btn').addEventListener('click', () => {
+    $('lobby-games-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   $('sound-toggle-btn').textContent = audio.muted ? '🔇' : '🔊';
   $('sound-toggle-btn').addEventListener('click', () => {
@@ -991,14 +1181,8 @@ function wireUI() {
     $('sound-toggle-btn').textContent = muted ? '🔇' : '🔊';
   });
 
-  $('leave-room-btn').addEventListener('click', () => {
-    if (!confirm('Leave this room?')) return;
-    state.room = null;
-    state.roomCode = null;
-    state.token = null;
-    updateUrl();
-    renderRoom(null);
-  });
+  $('leave-room-btn').addEventListener('click', requestLeaveRoom);
+  $('confirm-leave-btn').addEventListener('click', performLeaveRoom);
 
   $('switch-game-btn').addEventListener('click', () => {
     audio.click();
@@ -1086,8 +1270,7 @@ function wireUI() {
   });
   document.querySelectorAll('#timer-options .seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const turnTimerSec = Number(btn.dataset.timer);
-      socket.emit('room:options', { code: state.roomCode, token: state.token, turnTimerSec });
+      socket.emit('room:options', { code: state.roomCode, token: state.token, turnTimerSec: Number(btn.dataset.timer) });
     });
   });
 
@@ -1108,14 +1291,15 @@ function wireUI() {
   $('wheel-play-btn').addEventListener('click', () => {
     if (!state.wheelChosenGameId) return;
     $('modal-wheel').classList.add('hidden');
+    state.setupGameId = state.wheelChosenGameId;
     socket.emit('game:select', { code: state.roomCode, token: state.token, gameId: state.wheelChosenGameId });
+    renderGameSetupModal(state.wheelChosenGameId);
+    $('modal-game-setup').classList.remove('hidden');
   });
 
   // Playlist modal
   $('playlist-btn').addEventListener('click', () => {
-    if (!state.playlistPicked.length) {
-      state.playlistPicked = state.games.slice(0, 3).map((g) => g.id);
-    }
+    if (!state.playlistPicked.length) state.playlistPicked = state.games.slice(0, 3).map((g) => g.id);
     const render = () => {
       $('playlist-options').innerHTML = state.games
         .map((g) => {
@@ -1141,10 +1325,7 @@ function wireUI() {
     $('modal-playlist').classList.remove('hidden');
   });
   $('playlist-start-btn').addEventListener('click', () => {
-    if (state.playlistPicked.length < 2) {
-      showToast('Pick at least 2 games!');
-      return;
-    }
+    if (state.playlistPicked.length < 2) return showToast('Pick at least 2 games!');
     socket.emit('playlist:start', { code: state.roomCode, token: state.token, gameIds: state.playlistPicked }, (res) => {
       if (!res?.ok) return showToast(res?.error || 'Could not start playlist');
       $('modal-playlist').classList.add('hidden');
@@ -1167,7 +1348,7 @@ function wireUI() {
       const count = importHistoryJSON(await file.text());
       showToast(`Imported ${count} matches!`);
       openHistoryModal();
-    } catch (err) {
+    } catch (_) {
       showToast('Invalid JSON backup file.');
     }
   });
@@ -1185,15 +1366,15 @@ async function boot() {
     console.error('Failed to fetch games catalog', err);
   }
 
-  renderAvatarPicker('create-avatars', createAvatar, (av) => { createAvatar = av; });
-  renderAvatarPicker('join-avatars', joinAvatar, (av) => { joinAvatar = av; });
+  renderAvatarPicker();
   renderPreviewShelf();
   wireUI();
 
-  // Auto-reconnect if ?room=CODE is present with saved token
+  // Check invite link ?room=CODE
   const params = new URLSearchParams(window.location.search);
   const urlRoom = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if (urlRoom) {
+    setHomeMode('join');
     $('join-code').value = urlRoom;
     const savedToken = loadSession(urlRoom);
     if (savedToken) {
@@ -1203,8 +1384,24 @@ async function boot() {
           state.room = res.state;
           state.roomCode = res.state.code;
           renderRoom(null);
+        } else {
+          clearSession(urlRoom);
+          lookupRoomPreview(urlRoom, $('join-room-hint')).then((info) => {
+            if (info?.exists) {
+              const g = info.selectedGameId ? state.gamesById.get(info.selectedGameId) : null;
+              $('invite-preview').innerHTML = `${escapeHtml(info.hostAvatar || '💌')} <strong>${escapeHtml(info.hostName || 'Your partner')}</strong> invited you to play${g ? ` <strong>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</strong>` : ''}!`;
+              $('invite-preview').classList.remove('hidden');
+            }
+          });
         }
       });
+    } else {
+      const info = await lookupRoomPreview(urlRoom, $('join-room-hint'));
+      if (info?.exists) {
+        const g = info.selectedGameId ? state.gamesById.get(info.selectedGameId) : null;
+        $('invite-preview').innerHTML = `${escapeHtml(info.hostAvatar || '💌')} <strong>${escapeHtml(info.hostName || 'Your partner')}</strong> invited you to play${g ? ` <strong>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</strong>` : ''}!`;
+        $('invite-preview').classList.remove('hidden');
+      }
     }
   }
 }

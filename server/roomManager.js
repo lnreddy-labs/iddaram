@@ -616,6 +616,48 @@ class HubRoomManager {
     return { room, player };
   }
 
+  leaveRoom(code, token) {
+    const auth = this._auth(code, token);
+    if (auth.error) return auth;
+    const { room, player } = auth;
+    const leftName = player.name;
+    const leftAvatar = player.avatar;
+    const leftSocketId = player.socketId;
+
+    if (leftSocketId) {
+      this.socketToRoom.delete(leftSocketId);
+    }
+
+    // Remove departing player
+    room.players = room.players.filter((p) => p.token !== token);
+
+    // If room is now empty, delete it immediately
+    if (room.players.length === 0) {
+      this.rooms.delete(room.code);
+      return { deleted: true, code: room.code, leftName, leftAvatar, leftSocketId };
+    }
+
+    // Promote remaining player cleanly to seat 0 and reset room back to waiting lobby
+    const remaining = room.players[0];
+    remaining.seat = 0;
+    remaining.rematchReady = false;
+    if (remaining.socketId) {
+      this.socketToRoom.set(remaining.socketId, { code: room.code, seat: 0 });
+    }
+
+    room.status = 'lobby';
+    room.currentGame = null;
+    room.turnDeadline = null;
+    room.pendingUndo = null;
+    room.vote = null;
+    room.playlist = null;
+    room.turnStarterSeat = 0;
+    room.score = { wins: [0, 0], ties: 0, streakSeat: null, streakCount: 0, gamesPlayed: 0 };
+    this._touch(room);
+
+    return { deleted: false, room, code: room.code, leftName, leftAvatar, leftSocketId };
+  }
+
   serializeForPlayer(room, seat) {
     const plugin = room.currentGame ? this.registry.get(room.currentGame.id) : null;
     const playersPublic = room.players.map((p) => ({

@@ -105,6 +105,38 @@ test('HubRoomManager reconnects player by token', () => {
   assert.equal(player.socketId, 'new-sock');
 });
 
+test('HubRoomManager leaveRoom promotes remaining player and deletes empty rooms', () => {
+  const registry = new GameRegistry('/nonexistent');
+  registry.register(createMockPlugin('mock'));
+  const rooms = new HubRoomManager(registry);
+
+  const { room, player: p0 } = rooms.createRoom({ hostName: 'Hari', socketId: 's0' });
+  const { player: p1 } = rooms.joinRoom({ code: room.code, name: 'Priya', socketId: 's1' });
+  rooms.startGame(room.code, p0.token, 'mock');
+
+  // Host leaves while playing -> Priya promoted to seat 0, room returns to lobby
+  const res1 = rooms.leaveRoom(room.code, p0.token);
+  assert.equal(res1.deleted, false);
+  assert.equal(room.players.length, 1);
+  assert.equal(room.players[0].name, 'Priya');
+  assert.equal(room.players[0].seat, 0);
+  assert.equal(room.status, 'lobby');
+  assert.equal(room.currentGame, null);
+  assert.equal(rooms.findBySocket('s0'), null);
+  assert.equal(rooms.findBySocket('s1').player.seat, 0);
+
+  // Someone new can now join the vacated seat!
+  const rejoin = rooms.joinRoom({ code: room.code, name: 'Guest', socketId: 's2' });
+  assert.equal(rejoin.joinedNow, true);
+  assert.equal(room.players.length, 2);
+
+  // Leave both -> room is deleted cleanly
+  rooms.leaveRoom(room.code, rejoin.player.token);
+  const resLast = rooms.leaveRoom(room.code, p1.token);
+  assert.equal(resLast.deleted, true);
+  assert.equal(rooms.getRoom(room.code), null);
+});
+
 test('HistoryStore memory fallback records and aggregates stats', async () => {
   const store = new HistoryStore({ inMemory: true });
   await store.init();
