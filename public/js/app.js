@@ -440,6 +440,7 @@ function renderVoiceUI() {
 const voiceChat = new VoiceChat({
   socket,
   audioEl: $('voice-remote-audio'),
+  getRoomAuth: () => ({ code: state.roomCode, token: state.token }),
   onChange: (snap) => {
     state.voice = snap;
     renderVoiceUI();

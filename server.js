@@ -41,7 +41,7 @@ function createIddaramServer(options = {}) {
     });
   });
 
-  app.get('/api/ice', (_req, res) => {
+  app.get('/api/ice', async (_req, res) => {
     const fallbackIce = [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
@@ -52,6 +52,16 @@ function createIddaramServer(options = {}) {
       try {
         const parsed = JSON.parse(process.env.ICE_SERVERS_JSON);
         if (Array.isArray(parsed) && parsed.length > 0) iceServers = parsed;
+      } catch (_) {}
+    } else if (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) {
+      try {
+        const r = await fetch(
+          `https://${process.env.METERED_DOMAIN}/api/v1/turn/credentials?apiKey=${encodeURIComponent(process.env.METERED_API_KEY)}`
+        );
+        if (r.ok) {
+          const creds = await r.json();
+          if (Array.isArray(creds) && creds.length > 0) iceServers = [...fallbackIce, ...creds];
+        }
       } catch (_) {}
     }
     res.json({ iceServers });

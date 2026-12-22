@@ -262,14 +262,26 @@ function attachSocketHandlers(io, rooms, store) {
 
     // WebRTC peer-to-peer live voice chat signaling relay (room-scoped, zero media on server)
     const relayVoice = (eventName, payload = {}) => {
-      const ref = rooms.findBySocket(socket.id);
+      let ref = rooms.findBySocket(socket.id);
+      // Fallback auth by { code, token } in case mobile socket reconnected during mic prompt
+      if (!ref && payload.code && payload.token) {
+        const room = rooms.getRoom(payload.code);
+        const player = room?.players?.find((p) => p.token === payload.token);
+        if (room && player) {
+          player.socketId = socket.id;
+          player.connected = true;
+          rooms.socketToRoom.set(socket.id, { code: room.code, seat: player.seat });
+          ref = { room, player };
+        }
+      }
       if (!ref) return false;
       const partner = ref.room.players.find((p) => p.seat !== ref.player.seat && p.socketId);
       if (!partner) return false;
       const target = io.sockets.sockets.get(partner.socketId);
       if (!target) return false;
+      const { code: _c, token: _t, ...clean } = payload;
       target.emit(eventName, {
-        ...payload,
+        ...clean,
         fromSeat: ref.player.seat,
         fromName: ref.player.name,
         fromAvatar: ref.player.avatar,
@@ -277,35 +289,35 @@ function attachSocketHandlers(io, rooms, store) {
       return true;
     };
 
-    socket.on('voice:invite', (_payload = {}, cb) => {
-      const ok = relayVoice('voice:invite', {});
+    socket.on('voice:invite', (payload = {}, cb) => {
+      const ok = relayVoice('voice:invite', payload);
       cb?.({ ok });
     });
-    socket.on('voice:accept', (_payload = {}, cb) => {
-      const ok = relayVoice('voice:accept', {});
+    socket.on('voice:accept', (payload = {}, cb) => {
+      const ok = relayVoice('voice:accept', payload);
       cb?.({ ok });
     });
-    socket.on('voice:decline', (_payload = {}, cb) => {
-      const ok = relayVoice('voice:decline', {});
+    socket.on('voice:decline', (payload = {}, cb) => {
+      const ok = relayVoice('voice:decline', payload);
       cb?.({ ok });
     });
     socket.on('voice:offer', (payload = {}) => {
       if (!payload || !payload.sdp) return;
-      relayVoice('voice:offer', { sdp: payload.sdp });
+      relayVoice('voice:offer', payload);
     });
     socket.on('voice:answer', (payload = {}) => {
       if (!payload || !payload.sdp) return;
-      relayVoice('voice:answer', { sdp: payload.sdp });
+      relayVoice('voice:answer', payload);
     });
     socket.on('voice:ice', (payload = {}) => {
       if (!payload || !payload.candidate) return;
-      relayVoice('voice:ice', { candidate: payload.candidate });
+      relayVoice('voice:ice', payload);
     });
     socket.on('voice:mute', (payload = {}) => {
-      relayVoice('voice:mute', { muted: Boolean(payload.muted) });
+      relayVoice('voice:mute', payload);
     });
-    socket.on('voice:leave', () => {
-      relayVoice('voice:leave', {});
+    socket.on('voice:leave', (payload = {}) => {
+      relayVoice('voice:leave', payload);
     });
 
     socket.on('room:leave', (payload = {}, cb) => {

@@ -6,10 +6,27 @@ const DEFAULT_ICE = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
+function serializeSdp(desc) {
+  if (!desc) return null;
+  return { type: desc.type, sdp: desc.sdp };
+}
+
+function serializeCandidate(cand) {
+  if (!cand) return null;
+  if (typeof cand.toJSON === 'function') return cand.toJSON();
+  return {
+    candidate: cand.candidate,
+    sdpMid: cand.sdpMid,
+    sdpMLineIndex: cand.sdpMLineIndex,
+    usernameFragment: cand.usernameFragment,
+  };
+}
+
 export class VoiceChat {
-  constructor({ socket, audioEl, onChange, onToast, onChime }) {
+  constructor({ socket, audioEl, getRoomAuth, onChange, onToast, onChime }) {
     this.socket = socket;
     this.audioEl = audioEl;
+    this.getRoomAuth = getRoomAuth || (() => ({}));
     this.onChange = onChange || (() => {});
     this.onToast = onToast || (() => {});
     this.onChime = onChime || (() => {});
@@ -27,12 +44,21 @@ export class VoiceChat {
     this.remoteStream = null;
     this.pendingIce = [];
     this.iceServers = DEFAULT_ICE;
+    this.hasTurn = false;
+    this.isOfferer = false;
+    this.retriedIce = false;
+    this.connectingTimer = null;
     this.meterCtx = null;
     this.meterRaf = null;
     this.localAnalyser = null;
     this.remoteAnalyser = null;
     this.timerInterval = null;
     this._bindSocket();
+  }
+
+  _auth(extra = {}) {
+    const auth = this.getRoomAuth() || {};
+    return { code: auth.code, token: auth.token, ...extra };
   }
 
   _emitChange() {
@@ -54,6 +80,10 @@ export class VoiceChat {
         const data = await res.json();
         if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
           this.iceServers = data.iceServers;
+          this.hasTurn = this.iceServers.some((s) => {
+            const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+            return urls.some((u) => typeof u === 'string' && /^turns?:/i.test(u));
+          });
         }
       }
     } catch (_) {}
@@ -61,6 +91,16 @@ export class VoiceChat {
 
   _isSupported() {
     return Boolean(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  }
+
+  _unlockAudioEl() {
+    // Helps iOS Safari / mobile Chrome permit remote WebRTC audio playback later
+    if (!this.audioEl) return;
+    try {
+      this.audioEl.muted = false;
+      this.audioEl.playsInline = true;
+      this.audioEl.autoplay = true;
+    } catch (_) {}
   }
 
   async _acquireMic() {
@@ -87,9 +127,68 @@ export class VoiceChat {
     }
   }
 
+  _clearConnectingTimeout() {
+    if (this.connectingTimer) {
+      clearTimeout(this.connectingTimer);
+      this.connectingTimer = null;
+    }
+  }
+
+  _startConnectingTimeout() {
+    this._clearConnectingTimeout();
+    this.connectingTimer = setTimeout(() => {
+      if (this.status === 'connecting') {
+        this._handleConnectionFailure('timeout');
+      }
+    }, 15000);
+  }
+
+  _markConnected() {
+    if (this.status === 'connected') return;
+    this._clearConnectingTimeout();
+    this.retriedIce = false;
+    this.status = 'connected';
+    this._startTimer();
+    this._startMeter();
+    this.onToast('🎙️ Voice chat connected!');
+    this._emitChange();
+  }
+
+  async _handleConnectionFailure(reason) {
+    console.warn('[voice] connection issue:', reason, {
+      hasTurn: this.hasTurn,
+      iceState: this.pc?.iceConnectionState,
+      connState: this.pc?.connectionState,
+      isOfferer: this.isOfferer,
+    });
+
+    // Try one automatic ICE restart on offerer before giving up
+    if (this.pc && !this.retriedIce && this.isOfferer && this.status === 'connecting') {
+      this.retriedIce = true;
+      this._startConnectingTimeout();
+      try {
+        const offer = await this.pc.createOffer({ iceRestart: true, offerToReceiveAudio: true });
+        await this.pc.setLocalDescription(offer);
+        this.socket.emit('voice:offer', this._auth({ sdp: serializeSdp(this.pc.localDescription) }));
+        return;
+      } catch (err) {
+        console.warn('[voice] ICE restart failed:', err);
+      }
+    }
+
+    const msg = this.hasTurn
+      ? 'Voice connection dropped — tap Voice to try again.'
+      : 'Could not connect directly across these networks (Wi-Fi/mobile NAT). Try same Wi-Fi, or add a free TURN server in Render!';
+    this.onToast(msg);
+    this.hangup(true);
+  }
+
   _createPeer() {
     this._closePeerOnly();
-    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
+    const pc = new RTCPeerConnection({
+      iceServers: this.iceServers,
+      iceCandidatePoolSize: 4,
+    });
     this.pc = pc;
     this.pendingIce = [];
 
@@ -101,36 +200,48 @@ export class VoiceChat {
 
     pc.onicecandidate = (e) => {
       if (e.candidate) {
-        this.socket.emit('voice:ice', { candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate });
+        const json = serializeCandidate(e.candidate);
+        console.info('[voice] local ICE candidate:', e.candidate.type || 'unknown');
+        this.socket.emit('voice:ice', this._auth({ candidate: json }));
       }
     };
 
     pc.ontrack = (e) => {
-      const [stream] = e.streams;
-      if (stream) {
-        this.remoteStream = stream;
-        if (this.audioEl) {
-          this.audioEl.srcObject = stream;
-          this.audioEl.play().catch(() => {});
-        }
-        this._startMeter();
+      const stream = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+      this.remoteStream = stream;
+      if (this.audioEl) {
+        this.audioEl.srcObject = stream;
+        this.audioEl.play().catch((err) => console.warn('[voice] audio play blocked:', err));
+      }
+      this._startMeter();
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (!this.pc) return;
+      const st = pc.iceConnectionState;
+      console.info('[voice] iceConnectionState:', st);
+      if (st === 'connected' || st === 'completed') {
+        this._markConnected();
+      } else if (st === 'failed') {
+        this._handleConnectionFailure('ice_failed');
       }
     };
 
     pc.onconnectionstatechange = () => {
       if (!this.pc) return;
-      if (pc.connectionState === 'connected') {
-        this.status = 'connected';
-        this._startTimer();
-        this._startMeter();
-        this.onToast('🎙️ Voice chat connected!');
-        this._emitChange();
-      } else if (pc.connectionState === 'failed') {
-        this.onToast('Voice connection lost — please try again.');
-        this.hangup(true);
-      } else if (pc.connectionState === 'closed') {
+      const st = pc.connectionState;
+      console.info('[voice] connectionState:', st);
+      if (st === 'connected') {
+        this._markConnected();
+      } else if (st === 'failed') {
+        this._handleConnectionFailure('pc_failed');
+      } else if (st === 'closed') {
         this._stopTimer();
       }
+    };
+
+    pc.onicecandidateerror = (e) => {
+      console.warn('[voice] iceCandidateError:', e.errorCode, e.errorText, e.url);
     };
 
     return pc;
@@ -142,7 +253,9 @@ export class VoiceChat {
       const cand = this.pendingIce.shift();
       try {
         await this.pc.addIceCandidate(new RTCIceCandidate(cand));
-      } catch (_) {}
+      } catch (err) {
+        console.warn('[voice] addIceCandidate error:', err);
+      }
     }
   }
 
@@ -226,11 +339,14 @@ export class VoiceChat {
   }
 
   _closePeerOnly() {
+    this._clearConnectingTimeout();
     if (this.pc) {
       try {
         this.pc.onicecandidate = null;
         this.pc.ontrack = null;
         this.pc.onconnectionstatechange = null;
+        this.pc.oniceconnectionstatechange = null;
+        this.pc.onicecandidateerror = null;
         this.pc.close();
       } catch (_) {}
       this.pc = null;
@@ -249,19 +365,24 @@ export class VoiceChat {
       this.localStream = null;
     }
     this.remoteStream = null;
+    this.isOfferer = false;
+    this.retriedIce = false;
     if (this.audioEl) this.audioEl.srcObject = null;
   }
 
   async startCall() {
     if (this.status !== 'idle') return;
-    await this._loadIceServers();
-    const stream = await this._acquireMic();
+    this._unlockAudioEl();
+    // Request mic IMMEDIATELY inside user tap gesture (critical for iOS Safari)
+    const [stream] = await Promise.all([this._acquireMic(), this._loadIceServers()]);
     if (!stream) return;
 
     this.status = 'calling';
+    this.isOfferer = true;
+    this.retriedIce = false;
     this.partnerMuted = false;
     this._emitChange();
-    this.socket.emit('voice:invite', {}, (res) => {
+    this.socket.emit('voice:invite', this._auth(), (res) => {
       if (res && res.ok === false) {
         this.onToast('Partner is not in the room yet.');
         this.hangup(false);
@@ -271,20 +392,23 @@ export class VoiceChat {
 
   async acceptCall() {
     if (this.status !== 'ringing') return;
-    await this._loadIceServers();
-    const stream = await this._acquireMic();
+    this._unlockAudioEl();
+    const [stream] = await Promise.all([this._acquireMic(), this._loadIceServers()]);
     if (!stream) {
       this.declineCall();
       return;
     }
     this.status = 'connecting';
+    this.isOfferer = false;
+    this.retriedIce = false;
     this.partnerMuted = false;
+    this._startConnectingTimeout();
     this._emitChange();
-    this.socket.emit('voice:accept', {});
+    this.socket.emit('voice:accept', this._auth());
   }
 
   declineCall() {
-    this.socket.emit('voice:decline', {});
+    this.socket.emit('voice:decline', this._auth());
     this._cleanupMedia();
     this.status = 'idle';
     this.callerName = '';
@@ -297,14 +421,14 @@ export class VoiceChat {
     for (const track of this.localStream.getAudioTracks()) {
       track.enabled = !this.muted;
     }
-    this.socket.emit('voice:mute', { muted: this.muted });
+    this.socket.emit('voice:mute', this._auth({ muted: this.muted }));
     this._emitChange();
     return this.muted;
   }
 
   hangup(notifyPartner = true) {
     if (notifyPartner && this.status !== 'idle') {
-      this.socket.emit('voice:leave', {});
+      this.socket.emit('voice:leave', this._auth());
     }
     this._cleanupMedia();
     this.status = 'idle';
@@ -333,47 +457,56 @@ export class VoiceChat {
     this.socket.on('voice:accept', async () => {
       if (this.status !== 'calling') return;
       this.status = 'connecting';
+      this.isOfferer = true;
+      this._startConnectingTimeout();
       this._emitChange();
       try {
         const pc = this._createPeer();
         const offer = await pc.createOffer({ offerToReceiveAudio: true });
         await pc.setLocalDescription(offer);
-        this.socket.emit('voice:offer', { sdp: pc.localDescription });
+        this.socket.emit('voice:offer', this._auth({ sdp: serializeSdp(pc.localDescription) }));
       } catch (err) {
+        console.warn('[voice] createOffer failed:', err);
         this.onToast('Could not start voice connection.');
         this.hangup(true);
       }
     });
 
     this.socket.on('voice:offer', async (data = {}) => {
-      if (!data.sdp || !this.localStream) return;
+      if (!data.sdp?.sdp || !this.localStream) return;
       try {
-        const pc = this._createPeer();
-        await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+        // Reuse existing peer during ICE restart, otherwise create fresh
+        const pc = this.pc || this._createPeer();
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: data.sdp.type, sdp: data.sdp.sdp }));
         await this._flushPendingIce();
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        this.socket.emit('voice:answer', { sdp: pc.localDescription });
+        this.socket.emit('voice:answer', this._auth({ sdp: serializeSdp(pc.localDescription) }));
       } catch (err) {
+        console.warn('[voice] handleOffer failed:', err);
         this.onToast('Voice handshake failed — try again.');
         this.hangup(true);
       }
     });
 
     this.socket.on('voice:answer', async (data = {}) => {
-      if (!data.sdp || !this.pc) return;
+      if (!data.sdp?.sdp || !this.pc) return;
       try {
-        await this.pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+        await this.pc.setRemoteDescription(new RTCSessionDescription({ type: data.sdp.type, sdp: data.sdp.sdp }));
         await this._flushPendingIce();
-      } catch (_) {}
+      } catch (err) {
+        console.warn('[voice] setRemoteDescription(answer) failed:', err);
+      }
     });
 
     this.socket.on('voice:ice', async (data = {}) => {
-      if (!data.candidate) return;
+      if (!data.candidate?.candidate) return;
       if (this.pc && this.pc.remoteDescription) {
         try {
           await this.pc.addIceCandidate(new RTCIceCandidate(data.candidate));
-        } catch (_) {}
+        } catch (err) {
+          console.warn('[voice] addIceCandidate error:', err);
+        }
       } else {
         this.pendingIce.push(data.candidate);
       }
