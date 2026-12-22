@@ -79,7 +79,7 @@ class HubRoomManager {
     return { room, player };
   }
 
-  createRoom({ hostName, hostAvatar, coupleKey, socketId, preferredGameId } = {}) {
+  createRoom({ hostName, hostAvatar, coupleKey, socketId, preferredGameId, turnTimerSec } = {}) {
     const code = generateRoomCode(this.rooms);
     const now = this.nowFn();
     const player = {
@@ -94,6 +94,7 @@ class HubRoomManager {
     };
 
     const validGame = preferredGameId && this.registry.has(preferredGameId) ? preferredGameId : null;
+    const initialTimer = TIMER_OPTIONS.includes(Number(turnTimerSec)) ? Number(turnTimerSec) : 0;
 
     const room = {
       code,
@@ -102,7 +103,7 @@ class HubRoomManager {
       players: [player],
       selectedGameId: validGame,
       gameSettings: validGame ? this._normalizeSettings(validGame, {}) : {},
-      turnTimerSec: 0,
+      turnTimerSec: initialTimer,
       turnDeadline: null,
       turnStarterSeat: 0,
       currentGame: null, // { id, state, previousState, startedAt, roundNumber, result }
@@ -303,9 +304,12 @@ class HubRoomManager {
   }
 
   _refreshDeadline(room) {
+    const plugin = room.currentGame ? this.registry.get(room.currentGame.id) : null;
+    const gameSupportsTimer = plugin?.meta?.supportsTimer !== false;
     if (
       room.status === 'playing' &&
       room.turnTimerSec > 0 &&
+      gameSupportsTimer &&
       room.currentGame &&
       room.currentGame.state &&
       (room.currentGame.state.turnSeat === 0 || room.currentGame.state.turnSeat === 1)
@@ -447,17 +451,20 @@ class HubRoomManager {
       }
     }
 
-    // Default timeout: partner wins the round (gentle forfeit) or skip
+    // Default timeout: partner wins the round (gentle forfeit)
     const winnerSeat = turnSeat === 0 ? 1 : 0;
     const winnerName = room.players[winnerSeat]?.name || 'Partner';
+    const timeoutSummary = `${winnerName} wins on time!`;
     room.currentGame.state.status = 'finished';
+    room.currentGame.state.turnSeat = null;
     room.currentGame.state.winnerSeat = winnerSeat;
     room.currentGame.state.isTie = false;
+    room.currentGame.state.summary = timeoutSummary;
     room.currentGame.state.finishReason = 'timeout';
     const finishedResult = this._applyFinish(room, {
       winnerSeat,
       isTie: false,
-      summary: `${winnerName} wins on time!`,
+      summary: timeoutSummary,
       finishReason: 'timeout',
     });
     this._touch(room);
@@ -679,6 +686,7 @@ class HubRoomManager {
       gameSettings: room.gameSettings,
       turnTimerSec: room.turnTimerSec,
       turnDeadline: room.turnDeadline,
+      turnRemainingMs: room.turnDeadline ? Math.max(0, room.turnDeadline - this.nowFn()) : null,
       score: room.score,
       playlist: room.playlist,
       pendingUndo: room.pendingUndo,

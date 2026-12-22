@@ -78,6 +78,7 @@ function attachSocketHandlers(io, rooms, store) {
           hostAvatar: payload.avatar,
           coupleKey: payload.coupleKey,
           preferredGameId: payload.gameId,
+          turnTimerSec: payload.turnTimerSec,
           socketId: socket.id,
         });
         socket.join(room.code);

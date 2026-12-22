@@ -22,7 +22,15 @@ function createIddaramServer(options = {}) {
   const publicDir = path.join(__dirname, 'public');
 
   app.use(express.json({ limit: '64kb' }));
-  app.use(express.static(publicDir));
+  app.use(
+    express.static(publicDir, {
+      etag: true,
+      lastModified: true,
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'no-cache');
+      },
+    })
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({

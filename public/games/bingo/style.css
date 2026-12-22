@@ -524,26 +524,75 @@
   margin-bottom: 12px;
 }
 
+.bg-partner-stamps.is-inline {
+  margin-bottom: 0;
+  gap: 4px;
+}
+
 .bg-p-stamp {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   font-family: var(--font-display);
-  font-size: 0.74rem;
+  font-size: 0.86rem;
   font-weight: 700;
   background: var(--surface-soft);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   color: var(--ink-soft);
-  transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 1.35, 0.36, 1), background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.bg-p-stamp.is-sm {
+  width: 24px;
+  height: 24px;
+  font-size: 0.72rem;
+  border-radius: 6px;
 }
 
 .bg-p-stamp.is-earned {
   background: var(--partner);
   border-color: var(--partner-dark);
   color: #fff;
-  transform: scale(1.05);
+  transform: scale(1.06) rotate(-3deg);
+  box-shadow: 0 4px 10px var(--partner-ring);
+}
+
+.bg-p-stamp.is-earned:nth-child(even) {
+  transform: scale(1.06) rotate(3deg);
+}
+
+.bg-p-stamp.is-pop {
+  animation: bgStampPop 0.42s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+/* Inline partner B-I-N-G-O strip shown on tablet/mobile where side panel moves below board */
+.bg-mobile-partner-strip {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.bg-mobile-partner-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.bg-mobile-partner-strip .bg-p-stamp {
+  width: 24px;
+  height: 24px;
+  font-size: 0.74rem;
+  border-radius: 7px;
 }
 
 .bg-meter-track {
@@ -708,6 +757,10 @@
 @media (max-width: 900px) {
   .bg-board-stage {
     grid-template-columns: 1fr;
+  }
+
+  .bg-mobile-partner-strip {
+    display: flex;
   }
 
   .bg-side-panel {

@@ -10,6 +10,7 @@ let renderedBoardKey = null;
 let prevCrossedNumbers = new Set();
 let prevCompletedLineIds = new Set();
 let prevEarnedStampCount = 0;
+let prevPartnerStampCount = 0;
 
 function getPlayerInfo(players, seat) {
   return players?.[seat] || { seat, name: `Player ${seat + 1}`, avatar: seat === 0 ? '🦊' : '🐰' };
@@ -138,8 +139,14 @@ function buildShell(container) {
       <div class="bg-board-stage" data-el="playingStage">
         <div class="bg-board-card">
           <div class="bg-board-header">
-            <div class="bg-bingo-stamps" data-el="bingoStamps" aria-label="Completed lines progress"></div>
+            <div class="bg-bingo-stamps" data-el="bingoStamps" aria-label="Your completed lines progress"></div>
             <div class="bg-rules-mini" data-el="rulesMini">5×5 · 1–25 · 5 lines</div>
+          </div>
+
+          <div class="bg-mobile-partner-strip" data-el="mobilePartnerStrip">
+            <span class="bg-mobile-partner-label" data-el="mobilePartnerLabel">Partner</span>
+            <div class="bg-partner-stamps is-inline" data-el="mobilePartnerStamps" aria-label="Partner completed lines progress"></div>
+            <span class="bg-mini-pill" data-el="mobilePartnerCount">0 / 5</span>
           </div>
 
           <div class="bg-board-wrap">
@@ -229,6 +236,9 @@ function buildShell(container) {
     playingStage: q('playingStage'),
     bingoStamps: q('bingoStamps'),
     rulesMini: q('rulesMini'),
+    mobilePartnerLabel: q('mobilePartnerLabel'),
+    mobilePartnerStamps: q('mobilePartnerStamps'),
+    mobilePartnerCount: q('mobilePartnerCount'),
     myBoard: q('myBoard'),
     myLinesOverlay: q('myLinesOverlay'),
 
@@ -341,6 +351,7 @@ function updateLiveBoard({ state, myBoard, myCrossedSet, myLines, isMyTurn, mySe
     prevCrossedNumbers = new Set();
     prevCompletedLineIds = new Set();
     prevEarnedStampCount = 0;
+    prevPartnerStampCount = 0;
     gridEl.innerHTML = '';
     const shouldDeal = (state.calledNumbers || []).length === 0;
 
@@ -593,7 +604,7 @@ function renderView(state, ctx) {
     ctx,
   });
 
-  // Partner Mini Progress Card
+  // Partner Mini Progress Card (side panel + inline mobile strip)
   const partnerCrossed = partnerView.crossedCount ?? 0;
   const partnerTotal = partnerView.totalCells ?? (state.gridSize * state.gridSize);
   const partnerLinesCount = partnerView.completedLinesCount ?? 0;
@@ -601,13 +612,26 @@ function renderView(state, ctx) {
 
   ui.partnerCardTitle.textContent = `${partner.avatar ? `${partner.avatar} ` : ''}${partner.name}'s Progress`;
   ui.partnerLineCount.textContent = `${partnerLinesCount} / ${state.targetLines}`;
-  ui.partnerStamps.innerHTML = '';
-  labels.forEach((lbl, idx) => {
-    const p = document.createElement('span');
-    p.className = `bg-p-stamp${idx < partnerLinesCount ? ' is-earned' : ''}`;
-    p.textContent = lbl;
-    ui.partnerStamps.appendChild(p);
-  });
+  ui.mobilePartnerLabel.textContent = `${partner.avatar ? `${partner.avatar} ` : ''}${partner.name}`;
+  ui.mobilePartnerCount.textContent = `${partnerLinesCount} / ${state.targetLines}`;
+
+  const renderPartnerStampsInto = (target) => {
+    target.innerHTML = '';
+    labels.forEach((lbl, idx) => {
+      const p = document.createElement('span');
+      const isEarned = idx < partnerLinesCount;
+      const isNewlyEarned = isEarned && idx >= prevPartnerStampCount;
+      p.className = `bg-p-stamp${state.targetLines > 5 ? ' is-sm' : ''}${isEarned ? ' is-earned' : ''}${isNewlyEarned ? ' is-pop' : ''}`;
+      p.textContent = lbl;
+      p.setAttribute('aria-label', `${partner.name} ${lbl}${isEarned ? ' completed' : ''}`);
+      target.appendChild(p);
+    });
+  };
+
+  renderPartnerStampsInto(ui.partnerStamps);
+  renderPartnerStampsInto(ui.mobilePartnerStamps);
+  prevPartnerStampCount = partnerLinesCount;
+
   ui.partnerMeterFill.style.width = `${crossedPct}%`;
   ui.partnerMeterCaption.textContent = `${partnerCrossed} of ${partnerTotal} numbers crossed`;
 
@@ -658,6 +682,7 @@ export default {
     prevCrossedNumbers = new Set();
     prevCompletedLineIds = new Set();
     prevEarnedStampCount = 0;
+    prevPartnerStampCount = 0;
     renderView(state, ctx);
   },
 
@@ -677,5 +702,6 @@ export default {
     prevCrossedNumbers = new Set();
     prevCompletedLineIds = new Set();
     prevEarnedStampCount = 0;
+    prevPartnerStampCount = 0;
   },
 };

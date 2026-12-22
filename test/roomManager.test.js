@@ -178,3 +178,43 @@ test('HistoryStore memory fallback records and aggregates stats', async () => {
   assert.equal(stats.byPlayer.Priya, 1);
   assert.equal(stats.byGame.connect4.played, 2);
 });
+
+test('Turn timer: createRoom default, turnRemainingMs, supportsTimer=false exemption, and timeout cleanup', () => {
+  let now = 1_000_000;
+  const registry = new GameRegistry('/nonexistent');
+  registry.register(createMockPlugin('timed'));
+  const untimed = createMockPlugin('untimed');
+  untimed.meta.supportsTimer = false;
+  registry.register(untimed);
+
+  const rooms = new HubRoomManager(registry, { nowFn: () => now });
+  const { room, player: p0 } = rooms.createRoom({ hostName: 'Hari', socketId: 's0', turnTimerSec: 15 });
+  assert.equal(room.turnTimerSec, 15);
+  rooms.joinRoom({ code: room.code, name: 'Priya', socketId: 's1' });
+
+  // Untimed game should never receive a deadline
+  rooms.startGame(room.code, p0.token, 'untimed');
+  assert.equal(room.turnDeadline, null);
+
+  // Timed game receives deadline and accurate turnRemainingMs
+  rooms.startGame(room.code, p0.token, 'timed');
+  assert.equal(room.turnDeadline, now + 15000);
+  now += 4000;
+  const serialized = rooms.serializeForPlayer(room, 0);
+  assert.equal(serialized.turnRemainingMs, 11000);
+
+  // Move refreshes deadline for next turn
+  rooms.handleGameAction(room.code, p0.token, 'score');
+  assert.equal(room.turnDeadline, now + 15000);
+  assert.equal(room.currentGame.state.turnSeat, 1);
+
+  // Expire seat 1's turn -> seat 0 wins cleanly, turnSeat cleared, summary set
+  now += 16000;
+  const expired = rooms.checkTimeouts();
+  assert.equal(expired.length, 1);
+  assert.equal(expired[0].finished, true);
+  assert.equal(expired[0].result.winnerSeat, 0);
+  assert.equal(room.currentGame.state.turnSeat, null);
+  assert.match(room.currentGame.state.summary, /Hari wins on time/);
+  assert.equal(room.turnDeadline, null);
+});

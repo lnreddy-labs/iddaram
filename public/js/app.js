@@ -35,6 +35,8 @@ const state = {
   lastTurnMine: null,
   timerInterval: null,
   lastTickSec: null,
+  lastServerDeadline: null,
+  localTurnDeadline: null,
   titleFlashInterval: null,
   wheelChosenGameId: null,
   wheelAngle: 0,
@@ -54,8 +56,25 @@ const state = {
 state.myAvatar = state.prefs.avatar || '🦊';
 
 // Apply saved theme immediately
+const PALETTE_THEME_COLORS = {
+  'coral-teal': '#E05A47',
+  'rose-gold': '#D14D72',
+  'lavender-sage': '#7B5EA7',
+  'sunset-ocean': '#E4713B',
+};
+
+function syncThemeMeta() {
+  const mode = document.documentElement.dataset.mode || 'light';
+  const pal = document.documentElement.dataset.palette || 'coral-teal';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', mode === 'dark' ? '#17181B' : PALETTE_THEME_COLORS[pal] || '#E05A47');
+  }
+}
+
 document.documentElement.dataset.mode = state.prefs.mode || 'light';
 document.documentElement.dataset.palette = state.prefs.palette || 'coral-teal';
+syncThemeMeta();
 
 const $ = (id) => document.getElementById(id);
 
@@ -413,8 +432,9 @@ function createRoomWithGame(preferredGameId = '') {
   if (!name) return;
   const coupleKey = $('create-couple-key')?.value?.trim() || state.prefs.coupleKey || '';
   if (coupleKey) state.prefs = savePrefs({ coupleKey });
+  const turnTimerSec = Number(state.prefs.turnTimerSec || 0);
   $('create-error').classList.add('hidden');
-  socket.emit('room:create', { name, avatar: state.myAvatar, coupleKey, gameId: preferredGameId }, (res) => {
+  socket.emit('room:create', { name, avatar: state.myAvatar, coupleKey, gameId: preferredGameId, turnTimerSec }, (res) => {
     if (!res?.ok) {
       $('create-error').textContent = res?.error || 'Could not create room.';
       $('create-error').classList.remove('hidden');
@@ -880,26 +900,46 @@ async function syncGameMount(lastEvent) {
   }
 }
 
-// Turn timer UI
+// Turn timer UI (clock-skew safe & refreshes cleanly on every turn/setting change)
 function stopTimerLoop() {
   if (state.timerInterval) {
     clearInterval(state.timerInterval);
     state.timerInterval = null;
   }
   state.lastTickSec = null;
-  $('turn-timer-pill')?.classList.add('hidden');
+  state.lastServerDeadline = null;
+  state.localTurnDeadline = null;
+  const pill = $('turn-timer-pill');
+  if (pill) {
+    pill.classList.add('hidden');
+    pill.classList.remove('urgent');
+  }
 }
 
 function updateTimerLoop() {
-  const deadline = state.room?.turnDeadline;
+  const r = state.room;
+  const deadline = r?.turnDeadline;
   const pill = $('turn-timer-pill');
-  if (state.room?.status !== 'playing' || !deadline) {
+  if (!pill || r?.status !== 'playing' || !deadline) {
     stopTimerLoop();
     return;
   }
+
+  // Re-anchor local deadline whenever the server sets a new turn deadline (avoids clock skew)
+  if (state.lastServerDeadline !== deadline) {
+    state.lastServerDeadline = deadline;
+    state.localTurnDeadline =
+      typeof r.turnRemainingMs === 'number' ? Date.now() + r.turnRemainingMs : deadline;
+    state.lastTickSec = null;
+  }
+
   pill.classList.remove('hidden');
   const tick = () => {
-    const rem = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    if (!state.localTurnDeadline) {
+      stopTimerLoop();
+      return;
+    }
+    const rem = Math.max(0, Math.ceil((state.localTurnDeadline - Date.now()) / 1000));
     pill.textContent = `⏱ ${rem}s`;
     pill.classList.toggle('urgent', rem <= 5);
     if (rem <= 5 && rem > 0 && state.lastTickSec !== rem) {
@@ -908,7 +948,29 @@ function updateTimerLoop() {
     }
   };
   tick();
-  if (!state.timerInterval) state.timerInterval = setInterval(tick, 250);
+  if (!state.timerInterval) {
+    state.timerInterval = setInterval(tick, 200);
+  }
+}
+
+function syncTimerSettingsUI() {
+  const inRoom = Boolean(state.room);
+  const currentSec = inRoom
+    ? Number(state.room.turnTimerSec || 0)
+    : Number(state.prefs.turnTimerSec || 0);
+  document.querySelectorAll('#timer-options .seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.timer) === currentSec);
+  });
+  const note = $('timer-field-note');
+  if (note) {
+    if (!inRoom) {
+      note.textContent = 'Saved as the default timer for rooms you create.';
+    } else if (state.room?.status === 'playing' && state.room?.game?.meta?.supportsTimer === false) {
+      note.textContent = 'Synced for this room (paused during simultaneous games like RPS & Word Duel).';
+    } else {
+      note.textContent = 'Synced for both players in this room. Running out of time forfeits the round.';
+    }
+  }
 }
 
 // Tab title alert
@@ -1115,7 +1177,6 @@ function renderRoom(lastEvent) {
   $('header-room-pill').classList.toggle('hidden', !inRoom);
   $('leave-room-btn').classList.toggle('hidden', !inRoom);
   $('social-dock').classList.toggle('hidden', !partnerPresent);
-  $('room-timer-field')?.classList.toggle('hidden', !inRoom);
 
   if (!inRoom) {
     hideVictoryOverlay();
@@ -1137,9 +1198,7 @@ function renderRoom(lastEvent) {
   updateUrl();
   renderChat();
 
-  document.querySelectorAll('#timer-options .seg-btn').forEach((btn) => {
-    btn.classList.toggle('active', Number(btn.dataset.timer) === Number(r.turnTimerSec || 0));
-  });
+  syncTimerSettingsUI();
 
   if (r.status === 'lobby') {
     hideVictoryOverlay();
@@ -1707,33 +1766,53 @@ function wireUI() {
     }
   });
 
-  // Theme modal
+  // Theme & Settings modal
   $('theme-btn').addEventListener('click', () => {
     const mode = document.documentElement.dataset.mode || 'light';
     const pal = document.documentElement.dataset.palette || 'coral-teal';
     document.querySelectorAll('[data-set-mode]').forEach((b) => b.classList.toggle('active', b.dataset.setMode === mode));
     document.querySelectorAll('[data-set-palette]').forEach((b) => b.classList.toggle('active', b.dataset.setPalette === pal));
+    syncTimerSettingsUI();
     $('modal-theme').classList.remove('hidden');
   });
   document.querySelectorAll('[data-set-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      audio.click();
       const mode = btn.dataset.setMode;
       document.documentElement.dataset.mode = mode;
       state.prefs = savePrefs({ mode });
+      syncThemeMeta();
       document.querySelectorAll('[data-set-mode]').forEach((b) => b.classList.toggle('active', b === btn));
     });
   });
   document.querySelectorAll('[data-set-palette]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      audio.click();
       const palette = btn.dataset.setPalette;
       document.documentElement.dataset.palette = palette;
       state.prefs = savePrefs({ palette });
+      syncThemeMeta();
       document.querySelectorAll('[data-set-palette]').forEach((b) => b.classList.toggle('active', b === btn));
     });
   });
   document.querySelectorAll('#timer-options .seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      socket.emit('room:options', { code: state.roomCode, token: state.token, turnTimerSec: Number(btn.dataset.timer) });
+      audio.click();
+      const sec = Number(btn.dataset.timer) || 0;
+      state.prefs = savePrefs({ turnTimerSec: sec });
+      document.querySelectorAll('#timer-options .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      if (state.roomCode && state.token) {
+        socket.emit('room:options', { code: state.roomCode, token: state.token, turnTimerSec: sec }, (res) => {
+          if (!res?.ok) {
+            showToast(res?.error || 'Could not update turn timer.');
+            syncTimerSettingsUI();
+          } else {
+            showToast(sec > 0 ? `⏱ Turn timer set to ${sec}s` : '⏱ Turn timer turned off');
+          }
+        });
+      } else {
+        showToast(sec > 0 ? `⏱ Default turn timer set to ${sec}s` : '⏱ Default turn timer turned off');
+      }
     });
   });
 
