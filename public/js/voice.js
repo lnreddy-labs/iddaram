@@ -21,6 +21,7 @@ const RELAY_CHUNK_SAMPLES = 960; // 60 ms @ 16 kHz (1920 bytes Int16)
 const RING_TIMEOUT_MS = 45000;
 const OFFERER_RELAY_FALLBACK_MS = 7500;
 const ANSWERER_RELAY_FALLBACK_MS = 9500;
+const HIDDEN_HANGUP_MS = 15000; // Auto-end call if phone stays locked/backgrounded for 15s
 
 const WORKLET_CODE = `
 class IddaramCaptureProcessor extends AudioWorkletProcessor {
@@ -309,13 +310,27 @@ export class VoiceChat {
     this.p2pConnectedAt = 0;
     this.p2pInboundBytes = 0;
     this.relayResumeCheckTimer = null;
+    this.hiddenHangupTimer = null;
+    this.hiddenAutoMuted = false;
+    this.hiddenAt = 0;
 
     this._onVisibilityChange = () => {
-      if (!document.hidden && (this.status === 'connected' || this.status === 'connecting')) {
-        this._resumeAudioOutputs();
+      if (document.hidden) {
+        this._handleHidden();
+      } else {
+        this._handleVisible();
       }
     };
     document.addEventListener('visibilitychange', this._onVisibilityChange);
+
+    // Immediately release mic and notify partner if tab/app is closed
+    this._onPageHide = () => {
+      if (this.status !== 'idle') {
+        this.hangup(true);
+      }
+    };
+    window.addEventListener('pagehide', this._onPageHide);
+    window.addEventListener('beforeunload', this._onPageHide);
 
     // Any tap anywhere on the page during an active call unlocks/resumes audio on iOS/Android
     this._onUserGesture = () => {
@@ -522,6 +537,74 @@ export class VoiceChat {
     if (this.ringTimer) {
       clearTimeout(this.ringTimer);
       this.ringTimer = null;
+    }
+    if (this.hiddenHangupTimer) {
+      clearTimeout(this.hiddenHangupTimer);
+      this.hiddenHangupTimer = null;
+    }
+    this.hiddenAt = 0;
+    this.hiddenAutoMuted = false;
+  }
+
+  _handleHidden() {
+    if (this.status !== 'calling' && this.status !== 'connecting' && this.status !== 'connected') {
+      return;
+    }
+    this.hiddenAt = Date.now();
+
+    // Privacy-first: hard-mute mic immediately (0 ms) when phone locks or tab hides
+    if (!this.muted) {
+      this.muted = true;
+      this.hiddenAutoMuted = true;
+      this.localSpeaking = false;
+      if (this.localStream) {
+        for (const track of this.localStream.getAudioTracks()) {
+          track.enabled = false;
+        }
+      }
+      if (this.relayCaptureNode) {
+        try { this.relayCaptureNode.port.postMessage({ muted: true }); } catch (_) {}
+      }
+      this.socket.emit('voice:mute', this._auth({ muted: true }));
+      this._emitChange();
+    }
+
+    if (this.hiddenHangupTimer) clearTimeout(this.hiddenHangupTimer);
+    this.hiddenHangupTimer = setTimeout(() => {
+      this.hiddenHangupTimer = null;
+      if (document.hidden && (this.status === 'calling' || this.status === 'connecting' || this.status === 'connected')) {
+        this.hangup(true);
+      }
+    }, HIDDEN_HANGUP_MS);
+  }
+
+  _handleVisible() {
+    if (this.hiddenHangupTimer) {
+      clearTimeout(this.hiddenHangupTimer);
+      this.hiddenHangupTimer = null;
+    }
+    const awayMs = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
+    this.hiddenAt = 0;
+
+    if (this.status !== 'calling' && this.status !== 'connecting' && this.status !== 'connected') {
+      this.hiddenAutoMuted = false;
+      return;
+    }
+
+    // Mobile OSes often freeze JS timers while locked — enforce 15s cutoff by wall-clock time too
+    if (awayMs >= HIDDEN_HANGUP_MS) {
+      this.hiddenAutoMuted = false;
+      this.hangup(true);
+      this.onToast('🔒 Voice chat ended while phone was locked.');
+      return;
+    }
+
+    if (this.status === 'connected' || this.status === 'connecting') {
+      this._resumeAudioOutputs();
+    }
+    if (this.hiddenAutoMuted) {
+      this.hiddenAutoMuted = false;
+      this.onToast('🔒 Mic muted while away — tap 🎤 to unmute.');
     }
   }
 
