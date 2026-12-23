@@ -12,8 +12,13 @@ const { HistoryStore } = require('./server/store');
 const { attachSocketHandlers } = require('./server/socketHandlers');
 
 function computeBuildVersion(publicDir) {
-  const envCommit = (process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || '').trim();
-  if (envCommit) return envCommit.slice(0, 10);
+  const envCommit = (
+    process.env.RENDER_GIT_COMMIT ||
+    process.env.K_REVISION ||
+    process.env.GIT_COMMIT ||
+    ''
+  ).trim();
+  if (envCommit) return envCommit.slice(0, 24);
 
   // Local fallback: deterministic short hash of key public asset mtimes & sizes
   const hash = crypto.createHash('sha1');
