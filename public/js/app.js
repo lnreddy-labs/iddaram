@@ -885,18 +885,19 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
   });
 }
 
-// Dynamic Game Module Loader
+// Dynamic Game Module Loader (automatically cache-busted per server deploy)
 async function ensureGameModule(gameId) {
+  const ver = window.__IDDARAM_VERSION__ ? `?v=${encodeURIComponent(window.__IDDARAM_VERSION__)}` : '';
   const cssId = `game-css-${gameId}`;
   if (!state.loadedCss.has(cssId)) {
     const link = document.createElement('link');
     link.id = cssId;
     link.rel = 'stylesheet';
-    link.href = `/games/${gameId}/style.css`;
+    link.href = `/games/${gameId}/style.css${ver}`;
     document.head.appendChild(link);
     state.loadedCss.add(cssId);
   }
-  const mod = await import(`/games/${gameId}/index.js`);
+  const mod = await import(`/games/${gameId}/index.js${ver}`);
   return mod.default || mod;
 }
 

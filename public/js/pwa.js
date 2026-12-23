@@ -20,7 +20,12 @@ function registerServiceWorker() {
   }
 
   const register = () => {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        reg.update().catch(() => {});
+      })
+      .catch(() => {});
   };
 
   if (document.readyState === 'complete') {
@@ -120,6 +125,52 @@ function ensureColdStartStyles() {
   document.head.prepend(style);
 }
 
+function handleServerVersion(serverVersion) {
+  const clientVersion = window.__IDDARAM_VERSION__;
+  if (!serverVersion || !clientVersion || serverVersion === clientVersion) return;
+
+  // Prevent reload loops if a proxy/CDN serves an older HTML briefly
+  const guardKey = `iddaram_reloaded_${serverVersion}`;
+  try {
+    if (sessionStorage.getItem(guardKey)) return;
+    sessionStorage.setItem(guardKey, '1');
+  } catch (_) {}
+
+  const performFreshReload = async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update().catch(() => {});
+      }
+    } catch (_) {}
+    window.location.reload();
+  };
+
+  // If user is currently mid-game, show a non-disruptive tap-to-update banner; otherwise auto-refresh
+  const inGameView = !document.getElementById('view-game')?.classList.contains('hidden');
+  if (!inGameView) {
+    performFreshReload();
+    return;
+  }
+
+  let banner = document.getElementById('cold-start-banner');
+  if (!banner) {
+    performFreshReload();
+    return;
+  }
+  ensureColdStartStyles();
+  banner.textContent = '✨ New Iddaram update ready — tap here to refresh';
+  banner.style.pointerEvents = 'auto';
+  banner.style.cursor = 'pointer';
+  banner.classList.remove('hidden', 'is-leaving');
+  banner.hidden = false;
+  banner.onclick = () => performFreshReload();
+}
+
 function setupColdStartBanner() {
   let banner = document.getElementById('cold-start-banner');
   let bannerShown = false;
@@ -167,6 +218,8 @@ function setupColdStartBanner() {
       });
       if (res.ok) {
         hideBanner();
+        const data = await res.json().catch(() => null);
+        if (data?.version) handleServerVersion(data.version);
         return;
       }
     } catch (_) {
@@ -181,6 +234,17 @@ function setupColdStartBanner() {
   };
 
   pingHealth();
+
+  // Also check for new deploys whenever the user returns to a backgrounded tab / PWA
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    fetch('/api/health', { method: 'GET', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.version) handleServerVersion(data.version);
+      })
+      .catch(() => {});
+  });
 }
 
 function initPwa() {

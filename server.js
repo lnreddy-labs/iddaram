@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('crypto');
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const express = require('express');
@@ -8,6 +10,48 @@ const { GameRegistry } = require('./server/gameRegistry');
 const { HubRoomManager, normalizeRoomCode, DEFAULT_AVATARS } = require('./server/roomManager');
 const { HistoryStore } = require('./server/store');
 const { attachSocketHandlers } = require('./server/socketHandlers');
+
+function computeBuildVersion(publicDir) {
+  const envCommit = (process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || '').trim();
+  if (envCommit) return envCommit.slice(0, 10);
+
+  // Local fallback: deterministic short hash of key public asset mtimes & sizes
+  const hash = crypto.createHash('sha1');
+  const keyFiles = [
+    'index.html',
+    'sw.js',
+    'manifest.json',
+    'css/tokens.css',
+    'css/hub.css',
+    'js/app.js',
+    'js/voice.js',
+    'js/pwa.js',
+    'js/audio.js',
+  ];
+  for (const rel of keyFiles) {
+    try {
+      const st = fs.statSync(path.join(publicDir, rel));
+      hash.update(`${rel}:${st.size}:${Math.floor(st.mtimeMs)};`);
+    } catch (_) {}
+  }
+  return hash.digest('hex').slice(0, 10);
+}
+
+function renderVersionedHtml(rawHtml, version) {
+  const v = encodeURIComponent(version);
+  const withVersionedAssets = rawHtml.replace(
+    /((?:href|src)=["'])(\/(?:css|js|manifest\.json)[^"']*?)(["'])/g,
+    (full, prefix, url, suffix) => {
+      if (url.includes('?')) return full;
+      return `${prefix}${url}?v=${v}${suffix}`;
+    }
+  );
+  const versionScript = `<script>window.__IDDARAM_VERSION__=${JSON.stringify(version)};</script>`;
+  if (withVersionedAssets.includes('</head>')) {
+    return withVersionedAssets.replace('</head>', `  ${versionScript}\n</head>`);
+  }
+  return `${versionScript}\n${withVersionedAssets}`;
+}
 
 function createIddaramServer(options = {}) {
   const app = express();
@@ -20,22 +64,60 @@ function createIddaramServer(options = {}) {
   const rooms = new HubRoomManager(registry);
   const store = options.store || new HistoryStore({ inMemory: options.inMemory });
   const publicDir = path.join(__dirname, 'public');
+  const buildVersion = options.version || computeBuildVersion(publicDir);
+
+  const indexPath = path.join(publicDir, 'index.html');
+  const swPath = path.join(publicDir, 'sw.js');
+
+  function sendIndexHtml(_req, res) {
+    try {
+      const raw = fs.readFileSync(indexPath, 'utf8');
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.send(renderVersionedHtml(raw, buildVersion));
+    } catch (_) {
+      res.sendFile(indexPath);
+    }
+  }
 
   app.use(express.json({ limit: '64kb' }));
+
+  // Always serve index.html & sw.js uncached with automatic build-version injection
+  app.get(['/', '/index.html'], sendIndexHtml);
+  app.get('/sw.js', (_req, res) => {
+    try {
+      const raw = fs.readFileSync(swPath, 'utf8');
+      const stamped = raw.replace(/__IDDARAM_VERSION__/g, buildVersion);
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.send(stamped);
+    } catch (_) {
+      res.sendFile(swPath);
+    }
+  });
+
   app.use(
     express.static(publicDir, {
       etag: true,
       lastModified: true,
-      setHeaders: (res) => {
-        res.setHeader('Cache-Control', 'no-cache');
+      setHeaders: (res, filePath) => {
+        if (/\.(html|js|css|json)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+        }
       },
     })
   );
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       app: 'iddaram',
+      version: buildVersion,
       games: registry.games.size,
       activeRooms: rooms.rooms.size,
       dbMode: store.mode,
@@ -118,9 +200,7 @@ function createIddaramServer(options = {}) {
   });
 
   // SPA fallback for share links like /?room=ABC123&game=connect4
-  app.use((_req, res) => {
-    res.sendFile(path.join(publicDir, 'index.html'));
-  });
+  app.use(sendIndexHtml);
 
   const { timerInterval, voiceDisconnectTimers } = attachSocketHandlers(io, rooms, store);
 
@@ -136,6 +216,7 @@ function createIddaramServer(options = {}) {
     registry,
     rooms,
     store,
+    version: buildVersion,
     async init() {
       await store.init();
       return store.mode;

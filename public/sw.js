@@ -1,6 +1,7 @@
 /* Iddaram Service Worker — Network-First Shell Cache (Safe for Socket.IO & Render Deploys) */
 
-const CACHE_NAME = 'iddaram-shell-v1';
+const APP_VERSION = '__IDDARAM_VERSION__';
+const CACHE_NAME = `iddaram-shell-${APP_VERSION}`;
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -57,12 +58,12 @@ self.addEventListener('fetch', (event) => {
   // Never intercept or cache Socket.IO, API calls, non-GET, or cross-origin requests.
   if (shouldBypassCache(request, url)) return;
 
-  // Network-first for HTML/JS/CSS/static assets so Render deploys are always fresh,
+  // Network-first (bypassing stale HTTP disk cache) so Render deploys are always fresh,
   // with an offline fallback to the cached app shell.
   event.respondWith(
-    fetch(request)
+    fetch(new Request(request, { cache: 'no-cache' }))
       .then((response) => {
-        if (response && response.ok && response.type === 'basic') {
+        if (response && response.ok && response.type === 'basic' && !url.pathname.endsWith('.html') && url.pathname !== '/') {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
         }
