@@ -74,6 +74,16 @@ function createIddaramServer(options = {}) {
   const indexPath = path.join(publicDir, 'index.html');
   const swPath = path.join(publicDir, 'sw.js');
 
+  // Metered TURN cache + automatic 5-minute outage circuit breaker
+  let meteredCache = null; // { servers, expiresAt }
+  let meteredBackoffUntil = 0;
+
+  function isMeteredEnabled() {
+    const flag = String(process.env.METERED_ENABLED ?? 'true').trim().toLowerCase();
+    if (flag === 'false' || flag === '0' || flag === 'off' || flag === 'no') return false;
+    return Boolean(process.env.METERED_DOMAIN && process.env.METERED_API_KEY);
+  }
+
   function sendIndexHtml(_req, res) {
     try {
       const raw = fs.readFileSync(indexPath, 'utf8');
@@ -119,6 +129,11 @@ function createIddaramServer(options = {}) {
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const turnMode = process.env.ICE_SERVERS_JSON
+      ? 'custom'
+      : isMeteredEnabled()
+        ? (Date.now() < meteredBackoffUntil ? 'metered-backoff' : 'metered')
+        : 'stun-only';
     res.json({
       ok: true,
       app: 'iddaram',
@@ -126,6 +141,7 @@ function createIddaramServer(options = {}) {
       games: registry.games.size,
       activeRooms: rooms.rooms.size,
       dbMode: store.mode,
+      turnMode,
     });
   });
 
@@ -137,6 +153,7 @@ function createIddaramServer(options = {}) {
   });
 
   app.get('/api/ice', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const fallbackIce = [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
@@ -148,21 +165,35 @@ function createIddaramServer(options = {}) {
         const parsed = JSON.parse(process.env.ICE_SERVERS_JSON);
         if (Array.isArray(parsed) && parsed.length > 0) iceServers = parsed;
       } catch (_) {}
-    } else if (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) {
-      const ctrl = new AbortController();
-      const timeout = setTimeout(() => ctrl.abort(), 2500);
-      try {
-        const r = await fetch(
-          `https://${process.env.METERED_DOMAIN}/api/v1/turn/credentials?apiKey=${encodeURIComponent(process.env.METERED_API_KEY)}`,
-          { signal: ctrl.signal }
-        );
-        if (r.ok) {
-          const creds = await r.json();
-          if (Array.isArray(creds) && creds.length > 0) iceServers = [...fallbackIce, ...creds];
+    } else if (isMeteredEnabled()) {
+      const now = Date.now();
+      if (meteredCache && now < meteredCache.expiresAt) {
+        iceServers = [...fallbackIce, ...meteredCache.servers];
+      } else if (now >= meteredBackoffUntil) {
+        const ctrl = new AbortController();
+        const timeout = setTimeout(() => ctrl.abort(), 2500);
+        try {
+          const r = await fetch(
+            `https://${process.env.METERED_DOMAIN}/api/v1/turn/credentials?apiKey=${encodeURIComponent(process.env.METERED_API_KEY)}`,
+            { signal: ctrl.signal }
+          );
+          if (r.ok) {
+            const creds = await r.json();
+            if (Array.isArray(creds) && creds.length > 0) {
+              meteredCache = { servers: creds, expiresAt: now + 5 * 60 * 1000 };
+              meteredBackoffUntil = 0;
+              iceServers = [...fallbackIce, ...creds];
+            } else {
+              meteredBackoffUntil = now + 5 * 60 * 1000;
+            }
+          } else {
+            meteredBackoffUntil = now + 5 * 60 * 1000;
+          }
+        } catch (_) {
+          meteredBackoffUntil = now + 5 * 60 * 1000;
+        } finally {
+          clearTimeout(timeout);
         }
-      } catch (_) {
-      } finally {
-        clearTimeout(timeout);
       }
     }
     res.json({ iceServers });

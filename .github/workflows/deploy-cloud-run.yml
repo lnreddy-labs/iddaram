@@ -75,13 +75,16 @@ jobs:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
           CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE || 'iddaram' }}
+          METERED_ENABLED: ${{ vars.METERED_ENABLED || 'true' }}
           METERED_DOMAIN: ${{ secrets.METERED_DOMAIN }}
           METERED_API_KEY: ${{ secrets.METERED_API_KEY }}
         run: |
           set -euo pipefail
           EXTRA_ARGS=()
           if [ -n "${METERED_DOMAIN:-}" ] && [ -n "${METERED_API_KEY:-}" ]; then
-            EXTRA_ARGS+=(--update-env-vars "METERED_DOMAIN=${METERED_DOMAIN},METERED_API_KEY=${METERED_API_KEY}")
+            EXTRA_ARGS+=(--update-env-vars "METERED_ENABLED=${METERED_ENABLED},METERED_DOMAIN=${METERED_DOMAIN},METERED_API_KEY=${METERED_API_KEY}")
+          else
+            EXTRA_ARGS+=(--update-env-vars "METERED_ENABLED=${METERED_ENABLED}")
           fi
 
           gcloud run deploy "$CLOUD_RUN_SERVICE" \
