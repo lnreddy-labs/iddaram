@@ -369,6 +369,39 @@
   background: rgba(255, 255, 255, 0.15);
 }
 
+.oth-cell.is-place-ripple::after,
+.oth-cell.is-corner-burst::after {
+  content: '';
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+  z-index: 4;
+  animation: othPlaceRipple 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.oth-cell.is-corner-burst::after {
+  border-width: 3px;
+  border-color: var(--gold);
+  box-shadow: 0 0 14px rgba(247, 207, 106, 0.85);
+}
+
+@keyframes othPlaceRipple {
+  0% { transform: scale(0.55); opacity: 0.95; }
+  100% { transform: scale(1.42); opacity: 0; }
+}
+
+.oth-score-count.is-score-pop {
+  animation: othScorePop 0.3s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+@keyframes othScorePop {
+  0% { transform: scale(0.85); }
+  55% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
 /* Classic board star-point dots */
 .oth-star-dot {
   position: absolute;
@@ -624,6 +657,9 @@
 @media (prefers-reduced-motion: reduce) {
   .oth-disc.is-placing,
   .oth-disc.is-flipping .oth-disc-inner,
+  .oth-cell.is-place-ripple::after,
+  .oth-cell.is-corner-burst::after,
+  .oth-score-count.is-score-pop,
   .oth-pass-banner {
     animation: none;
   }

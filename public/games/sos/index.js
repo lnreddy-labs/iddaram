@@ -1,6 +1,7 @@
-/* SOS client plugin for Iddaram */
+/* SOS client plugin for Iddaram — persistent DOM + animated SVG strike-throughs */
 
 const STORAGE_KEY = 'iddaram_sos_letter';
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 let root = null;
 let selectedLetter = 'S';
@@ -10,6 +11,12 @@ let lastCtx = null;
 let keyHandler = null;
 let recentKeys = new Set();
 let recentTimer = null;
+
+// Persistent DOM refs
+let builtSize = 0;
+let dom = null;
+let lastMoveSig = '';
+let renderedLines = new Map();
 
 try {
   const saved = localStorage.getItem(STORAGE_KEY);
@@ -45,30 +52,6 @@ function comboLabel(count) {
   return 'Combo! Go again!';
 }
 
-function buildSvgLines(sosLines, size) {
-  if (!sosLines || !sosLines.length) return '';
-  const unit = 100;
-  return sosLines
-    .map((line) => {
-      const cells = line.cells || [];
-      if (cells.length < 3) return '';
-      const a = cells[0];
-      const b = cells[cells.length - 1];
-      const r1 = Math.floor(a / size);
-      const c1 = a % size;
-      const r2 = Math.floor(b / size);
-      const c2 = b % size;
-      const x1 = (c1 + 0.5) * unit;
-      const y1 = (r1 + 0.5) * unit;
-      const x2 = (c2 + 0.5) * unit;
-      const y2 = (r2 + 0.5) * unit;
-      const isNew = recentKeys.has(line.key);
-      const seatCls = line.seat === 1 ? 'p1' : 'p0';
-      return `<line class="sos-line ${seatCls}${isNew ? ' is-new' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`;
-    })
-    .join('');
-}
-
 function buildCellsInRecentLines(sosLines) {
   const set = new Set();
   if (!sosLines || !recentKeys.size) return set;
@@ -80,15 +63,193 @@ function buildCellsInRecentLines(sosLines) {
   return set;
 }
 
+function buildShell(size) {
+  builtSize = size;
+  renderedLines.clear();
+  const viewSize = size * 100;
+
+  root.innerHTML = `
+    <div class="sos-wrap">
+      <div class="sos-scores">
+        <div class="sos-score-pill p0">
+          <span class="sos-score-avatar" data-role="p0-avatar"></span>
+          <div class="sos-score-meta">
+            <span class="sos-score-name" data-role="p0-name"></span>
+            <span class="sos-score-sub">SOS count</span>
+          </div>
+          <span class="sos-score-num" data-role="p0-score">0</span>
+        </div>
+
+        <div class="sos-left-chip" title="Empty squares left">
+          <strong data-role="left-num">0</strong>
+          <span>left</span>
+        </div>
+
+        <div class="sos-score-pill p1">
+          <span class="sos-score-num" data-role="p1-score">0</span>
+          <div class="sos-score-meta is-right">
+            <span class="sos-score-name" data-role="p1-name"></span>
+            <span class="sos-score-sub">SOS count</span>
+          </div>
+          <span class="sos-score-avatar" data-role="p1-avatar"></span>
+        </div>
+      </div>
+
+      <div class="sos-banner-area">
+        <div class="sos-combo-badge is-hidden" data-role="combo"></div>
+        <div class="sos-status" data-role="status"></div>
+      </div>
+
+      <div class="sos-controls" role="group" aria-label="Choose letter to place">
+        <button type="button" class="sos-toggle-btn letter-s" data-letter="S" aria-pressed="true">
+          <span class="sos-toggle-glyph">S</span>
+          <span class="sos-toggle-hint">Start / End</span>
+        </button>
+        <button type="button" class="sos-toggle-btn letter-o" data-letter="O" aria-pressed="false">
+          <span class="sos-toggle-glyph">O</span>
+          <span class="sos-toggle-hint">Middle</span>
+        </button>
+      </div>
+
+      <div class="sos-board-shell size-${size}">
+        <div class="sos-board" style="--sos-size:${size};">
+          <div class="sos-grid"></div>
+          <svg
+            class="sos-svg-overlay"
+            viewBox="0 0 ${viewSize} ${viewSize}"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          ></svg>
+        </div>
+      </div>
+
+      <p class="sos-tip">Tip: Press <strong>S</strong> or <strong>O</strong> on your keyboard to switch letters quickly.</p>
+    </div>
+  `;
+
+  const gridEl = root.querySelector('.sos-grid');
+  const cells = [];
+  const total = size * size;
+  for (let idx = 0; idx < total; idx += 1) {
+    const slot = document.createElement('div');
+    slot.className = 'sos-cell-slot';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sos-cell is-empty';
+    btn.dataset.idx = String(idx);
+    const letterEl = document.createElement('span');
+    letterEl.className = 'sos-letter';
+    btn.appendChild(letterEl);
+    btn.addEventListener('animationend', () => btn.classList.remove('is-stamp'));
+    btn.addEventListener('click', async () => {
+      if (pendingMove || !lastState || lastState.status !== 'playing') return;
+      if (lastState.turnSeat !== (lastCtx?.mySeat ?? 0)) return;
+      if (lastState.board[idx] !== null) return;
+      pendingMove = true;
+      lastCtx?.haptics?.(12);
+      try {
+        await lastCtx.sendAction('place', { index: idx, letter: selectedLetter });
+      } finally {
+        pendingMove = false;
+      }
+    });
+    slot.appendChild(btn);
+    gridEl.appendChild(slot);
+    cells.push({ btn, letterEl, val: null });
+  }
+
+  const toggleBtns = Array.from(root.querySelectorAll('.sos-toggle-btn'));
+  toggleBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.letter;
+      if (next !== 'S' && next !== 'O') return;
+      if (selectedLetter === next) return;
+      saveLetter(next);
+      lastCtx?.audio?.click?.();
+      render(lastState, lastCtx);
+    });
+  });
+
+  const p0Score = root.querySelector('[data-role="p0-score"]');
+  const p1Score = root.querySelector('[data-role="p1-score"]');
+  p0Score.addEventListener('animationend', () => p0Score.classList.remove('is-score-pop'));
+  p1Score.addEventListener('animationend', () => p1Score.classList.remove('is-score-pop'));
+
+  dom = {
+    p0Pill: root.querySelector('.sos-score-pill.p0'),
+    p1Pill: root.querySelector('.sos-score-pill.p1'),
+    p0Avatar: root.querySelector('[data-role="p0-avatar"]'),
+    p1Avatar: root.querySelector('[data-role="p1-avatar"]'),
+    p0Name: root.querySelector('[data-role="p0-name"]'),
+    p1Name: root.querySelector('[data-role="p1-name"]'),
+    p0Score,
+    p1Score,
+    leftNum: root.querySelector('[data-role="left-num"]'),
+    comboEl: root.querySelector('[data-role="combo"]'),
+    statusEl: root.querySelector('[data-role="status"]'),
+    btnS: root.querySelector('.sos-toggle-btn.letter-s'),
+    btnO: root.querySelector('.sos-toggle-btn.letter-o'),
+    boardEl: root.querySelector('.sos-board'),
+    svgEl: root.querySelector('.sos-svg-overlay'),
+    cells,
+  };
+}
+
+function syncSvgLines(sosLines, size) {
+  if (!dom) return;
+  const activeKeys = new Set();
+  const unit = 100;
+
+  for (const line of sosLines) {
+    activeKeys.add(line.key);
+    let el = renderedLines.get(line.key);
+    const isNew = recentKeys.has(line.key);
+    if (!el) {
+      const cells = line.cells || [];
+      if (cells.length < 3) continue;
+      const a = cells[0];
+      const b = cells[cells.length - 1];
+      const x1 = ((a % size) + 0.5) * unit;
+      const y1 = (Math.floor(a / size) + 0.5) * unit;
+      const x2 = ((b % size) + 0.5) * unit;
+      const y2 = (Math.floor(b / size) + 0.5) * unit;
+
+      el = document.createElementNS(SVG_NS, 'line');
+      el.setAttribute('x1', String(x1));
+      el.setAttribute('y1', String(y1));
+      el.setAttribute('x2', String(x2));
+      el.setAttribute('y2', String(y2));
+      el.setAttribute('pathLength', '100');
+      el.setAttribute('class', `sos-line ${line.seat === 1 ? 'p1' : 'p0'}${isNew ? ' is-new' : ''}`);
+      dom.svgEl.appendChild(el);
+      renderedLines.set(line.key, el);
+    } else {
+      el.classList.toggle('is-new', isNew);
+    }
+  }
+
+  // Remove stale lines on rematch
+  for (const [key, el] of renderedLines.entries()) {
+    if (!activeKeys.has(key)) {
+      el.remove();
+      renderedLines.delete(key);
+    }
+  }
+}
+
 function render(gameState, ctx) {
   if (!root || !gameState) return;
   lastState = gameState;
   lastCtx = ctx;
 
+  const size = gameState.size || 5;
+  if (!dom || builtSize !== size) {
+    buildShell(size);
+  }
+
   const mySeat = ctx?.mySeat ?? 0;
   const isPlaying = gameState.status === 'playing';
   const isMyTurn = isPlaying && gameState.turnSeat === mySeat;
-  const size = gameState.size || 5;
   const board = gameState.board || [];
   const scores = gameState.scores || [0, 0];
   const sosLines = gameState.sosLines || [];
@@ -96,16 +257,54 @@ function render(gameState, ctx) {
   const totalCells = size * size;
   const remaining = Math.max(0, totalCells - (gameState.filledCount || 0));
 
+  const moveSig = lastMove ? `${lastMove.index}:${lastMove.letter}:${lastMove.seat}:${gameState.filledCount}` : '';
+  const isFreshMove = Boolean(moveSig && moveSig !== lastMoveSig && lastMoveSig !== '');
+  lastMoveSig = moveSig || '__INIT__';
+
   const p0 = playerInfo(ctx, 0);
   const p1 = playerInfo(ctx, 1);
 
+  dom.p0Pill.classList.toggle('is-turn', isPlaying && gameState.turnSeat === 0);
+  dom.p1Pill.classList.toggle('is-turn', isPlaying && gameState.turnSeat === 1);
+  dom.p0Avatar.textContent = p0.avatar;
+  dom.p1Avatar.textContent = p1.avatar;
+  dom.p0Name.innerHTML = `${escapeHtml(p0.name)}${mySeat === 0 ? ' <em>(you)</em>' : ''}`;
+  dom.p1Name.innerHTML = `${escapeHtml(p1.name)}${mySeat === 1 ? ' <em>(you)</em>' : ''}`;
+  if (dom.p0Score.textContent !== String(scores[0])) {
+    dom.p0Score.textContent = String(scores[0]);
+    if (isFreshMove) {
+      dom.p0Score.classList.remove('is-score-pop');
+      void dom.p0Score.offsetWidth;
+      dom.p0Score.classList.add('is-score-pop');
+    }
+  }
+  if (dom.p1Score.textContent !== String(scores[1])) {
+    dom.p1Score.textContent = String(scores[1]);
+    if (isFreshMove) {
+      dom.p1Score.classList.remove('is-score-pop');
+      void dom.p1Score.offsetWidth;
+      dom.p1Score.classList.add('is-score-pop');
+    }
+  }
+  dom.leftNum.textContent = String(remaining);
+
   const showCombo = Boolean(isPlaying && lastMove && lastMove.scored > 0);
-  const comboIsMine = lastMove?.seat === mySeat;
-  const comboText = showCombo
-    ? (comboIsMine
-        ? `🎉 ${comboLabel(lastMove.scored)}`
-        : `🔥 ${escapeHtml(playerInfo(ctx, lastMove.seat).name)} scored ${lastMove.scored > 1 ? `×${lastMove.scored}` : 'SOS'}! Goes again`)
-    : '';
+  if (showCombo) {
+    const comboIsMine = lastMove.seat === mySeat;
+    const comboText = comboIsMine
+      ? `🎉 ${comboLabel(lastMove.scored)}`
+      : `🔥 ${playerInfo(ctx, lastMove.seat).name} scored ${lastMove.scored > 1 ? `×${lastMove.scored}` : 'SOS'}! Goes again`;
+    dom.comboEl.className = `sos-combo-badge ${lastMove.seat === 1 ? 'p1' : 'p0'}`;
+    dom.comboEl.textContent = comboText;
+    if (isFreshMove) {
+      dom.comboEl.classList.remove('is-pop');
+      void dom.comboEl.offsetWidth;
+      dom.comboEl.classList.add('is-pop');
+    }
+  } else {
+    dom.comboEl.className = 'sos-combo-badge is-hidden';
+    dom.comboEl.textContent = '';
+  }
 
   let statusText = '';
   let statusCls = '';
@@ -118,7 +317,7 @@ function render(gameState, ctx) {
       statusCls = 'is-win';
     } else {
       const winner = playerInfo(ctx, gameState.winnerSeat ?? 0);
-      statusText = `${escapeHtml(winner.name)} won ${scores[gameState.winnerSeat ?? 0]}–${scores[gameState.winnerSeat === 0 ? 1 : 0]}`;
+      statusText = `${winner.name} won ${scores[gameState.winnerSeat ?? 0]}–${scores[gameState.winnerSeat === 0 ? 1 : 0]}`;
       statusCls = 'is-done';
     }
   } else if (isMyTurn) {
@@ -126,138 +325,52 @@ function render(gameState, ctx) {
     statusCls = mySeat === 1 ? 'is-p1' : 'is-p0';
   } else {
     const turnPlayer = playerInfo(ctx, gameState.turnSeat ?? 0);
-    statusText = `Waiting for ${escapeHtml(turnPlayer.name)}…`;
+    statusText = `Waiting for ${turnPlayer.name}…`;
     statusCls = 'is-wait';
   }
+  dom.statusEl.className = `sos-status ${statusCls}`;
+  dom.statusEl.textContent = statusText;
+
+  dom.btnS.classList.toggle('active', selectedLetter === 'S');
+  dom.btnS.setAttribute('aria-pressed', String(selectedLetter === 'S'));
+  dom.btnS.disabled = !isPlaying;
+  dom.btnO.classList.toggle('active', selectedLetter === 'O');
+  dom.btnO.setAttribute('aria-pressed', String(selectedLetter === 'O'));
+  dom.btnO.disabled = !isPlaying;
+
+  dom.boardEl.classList.toggle('is-my-turn', isMyTurn);
 
   const hotCells = buildCellsInRecentLines(sosLines);
-  const viewSize = size * 100;
+  for (let idx = 0; idx < dom.cells.length; idx += 1) {
+    const cell = dom.cells[idx];
+    const val = board[idx] ?? null;
+    const isLast = Boolean(lastMove && lastMove.index === idx);
+    const isHot = hotCells.has(idx);
+    const canClick = isMyTurn && val === null && !pendingMove;
+    const letterCls = val === 'S' ? 'is-s' : val === 'O' ? 'is-o' : 'is-empty';
+    const newlyPlaced = val !== null && cell.val === null && isFreshMove;
+    cell.val = val;
 
-  const cellsHtml = board
-    .map((val, idx) => {
-      const isLast = lastMove && lastMove.index === idx;
-      const isHot = hotCells.has(idx);
-      const canClick = isMyTurn && val === null && !pendingMove;
-      const letterCls = val === 'S' ? 'is-s' : val === 'O' ? 'is-o' : 'is-empty';
-      return `
-        <div class="sos-cell-slot">
-          <button
-            type="button"
-            class="sos-cell ${letterCls}${isLast ? ' is-last' : ''}${isHot ? ' is-hot' : ''}"
-            data-idx="${idx}"
-            data-preview="${selectedLetter}"
-            aria-label="${val ? `Square ${idx + 1}, ${val}` : `Place ${selectedLetter} on square ${idx + 1}`}"
-            ${canClick ? '' : 'disabled'}
-          >
-            <span class="sos-letter">${val ? val : ''}</span>
-          </button>
-        </div>
-      `;
-    })
-    .join('');
+    cell.btn.classList.remove('is-s', 'is-o', 'is-empty');
+    cell.btn.classList.add(letterCls);
+    cell.btn.classList.toggle('is-last', isLast);
+    cell.btn.classList.toggle('is-hot', isHot);
+    cell.btn.dataset.preview = selectedLetter;
+    cell.btn.disabled = !canClick;
+    cell.btn.setAttribute(
+      'aria-label',
+      val ? `Square ${idx + 1}, ${val}` : `Place ${selectedLetter} on square ${idx + 1}`
+    );
+    cell.letterEl.textContent = val || '';
 
-  root.innerHTML = `
-    <div class="sos-wrap">
-      <div class="sos-scores">
-        <div class="sos-score-pill p0${isPlaying && gameState.turnSeat === 0 ? ' is-turn' : ''}">
-          <span class="sos-score-avatar">${escapeHtml(p0.avatar)}</span>
-          <div class="sos-score-meta">
-            <span class="sos-score-name">${escapeHtml(p0.name)}${mySeat === 0 ? ' <em>(you)</em>' : ''}</span>
-            <span class="sos-score-sub">SOS count</span>
-          </div>
-          <span class="sos-score-num">${scores[0]}</span>
-        </div>
+    if (newlyPlaced) {
+      cell.btn.classList.remove('is-stamp');
+      void cell.btn.offsetWidth;
+      cell.btn.classList.add('is-stamp');
+    }
+  }
 
-        <div class="sos-left-chip" title="Empty squares left">
-          <strong>${remaining}</strong>
-          <span>left</span>
-        </div>
-
-        <div class="sos-score-pill p1${isPlaying && gameState.turnSeat === 1 ? ' is-turn' : ''}">
-          <span class="sos-score-num">${scores[1]}</span>
-          <div class="sos-score-meta is-right">
-            <span class="sos-score-name">${escapeHtml(p1.name)}${mySeat === 1 ? ' <em>(you)</em>' : ''}</span>
-            <span class="sos-score-sub">SOS count</span>
-          </div>
-          <span class="sos-score-avatar">${escapeHtml(p1.avatar)}</span>
-        </div>
-      </div>
-
-      <div class="sos-banner-area">
-        ${showCombo ? `<div class="sos-combo-badge ${lastMove.seat === 1 ? 'p1' : 'p0'}">${comboText}</div>` : ''}
-        <div class="sos-status ${statusCls}">${statusText}</div>
-      </div>
-
-      <div class="sos-controls" role="group" aria-label="Choose letter to place">
-        <button
-          type="button"
-          class="sos-toggle-btn letter-s${selectedLetter === 'S' ? ' active' : ''}"
-          data-letter="S"
-          aria-pressed="${selectedLetter === 'S'}"
-          ${isPlaying ? '' : 'disabled'}
-        >
-          <span class="sos-toggle-glyph">S</span>
-          <span class="sos-toggle-hint">Start / End</span>
-        </button>
-        <button
-          type="button"
-          class="sos-toggle-btn letter-o${selectedLetter === 'O' ? ' active' : ''}"
-          data-letter="O"
-          aria-pressed="${selectedLetter === 'O'}"
-          ${isPlaying ? '' : 'disabled'}
-        >
-          <span class="sos-toggle-glyph">O</span>
-          <span class="sos-toggle-hint">Middle</span>
-        </button>
-      </div>
-
-      <div class="sos-board-shell size-${size}">
-        <div class="sos-board${isMyTurn ? ' is-my-turn' : ''}" style="--sos-size:${size};">
-          <div class="sos-grid">
-            ${cellsHtml}
-          </div>
-          <svg
-            class="sos-svg-overlay"
-            viewBox="0 0 ${viewSize} ${viewSize}"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            ${buildSvgLines(sosLines, size)}
-          </svg>
-        </div>
-      </div>
-
-      <p class="sos-tip">Tip: Press <strong>S</strong> or <strong>O</strong> on your keyboard to switch letters quickly.</p>
-    </div>
-  `;
-
-  root.querySelectorAll('.sos-toggle-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const next = btn.dataset.letter;
-      if (next !== 'S' && next !== 'O') return;
-      if (selectedLetter === next) return;
-      saveLetter(next);
-      ctx?.audio?.click?.();
-      render(lastState, lastCtx);
-    });
-  });
-
-  root.querySelectorAll('.sos-cell').forEach((cell) => {
-    cell.addEventListener('click', async () => {
-      if (pendingMove || !lastState || lastState.status !== 'playing') return;
-      if (lastState.turnSeat !== (lastCtx?.mySeat ?? 0)) return;
-      const idx = Number(cell.dataset.idx);
-      if (!Number.isInteger(idx) || lastState.board[idx] !== null) return;
-
-      pendingMove = true;
-      ctx?.haptics?.(12);
-      try {
-        await lastCtx.sendAction('place', { index: idx, letter: selectedLetter });
-      } finally {
-        pendingMove = false;
-      }
-    });
-  });
+  syncSvgLines(sosLines, size);
 }
 
 function handleFeedback(gameState, event, ctx) {
@@ -345,6 +458,10 @@ export default {
     }
     recentKeys = new Set();
     pendingMove = false;
+    builtSize = 0;
+    dom = null;
+    lastMoveSig = '';
+    renderedLines.clear();
     lastState = null;
     lastCtx = null;
     root = null;

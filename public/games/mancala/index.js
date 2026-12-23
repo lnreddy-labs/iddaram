@@ -30,6 +30,14 @@ let hoveredPit = null;
 let activeEvent = null;
 let clearAnimTimer = null;
 
+// Persistent wooden board DOM nodes
+let builtMySeat = null;
+let boardEl = null;
+let oppLabelEl = null;
+let myLabelEl = null;
+let pitNodes = new Map();
+let prevCounts = null;
+
 let clickHandler = null;
 let keyHandler = null;
 let pointerOverHandler = null;
@@ -362,91 +370,78 @@ function applyPreviewClasses(preview) {
   renderPreviewBar(preview);
 }
 
-function renderStore(pitIndex, areaName, player, isMine, seat, count, state, animMap, isLastLand, isCapturedTarget) {
-  const cls = [
-    'mc-store',
-    `p${seat}`,
-    isMine ? 'is-mine' : 'is-opp',
-    state.status === 'playing' && state.turnSeat === seat ? 'is-turn-side' : '',
-    animMap.has(pitIndex) ? 'is-sown-step' : '',
-    isLastLand ? 'is-last-land' : '',
-    isCapturedTarget ? 'is-captured-into' : '',
-  ].filter(Boolean).join(' ');
+function ensureBoardDOM(state, ctx) {
+  const mySeat = ctx?.mySeat ?? 0;
+  if (boardEl && builtMySeat === mySeat) return;
 
-  const delayStyle = animMap.has(pitIndex)
-    ? `--step-delay:${animMap.get(pitIndex) * 70}ms;`
-    : '';
+  builtMySeat = mySeat;
+  pitNodes.clear();
+  prevCounts = null;
+  const persp = getBoardPerspective(mySeat);
+  const myPlayer = getPlayer(ctx, persp.mySeat);
+  const oppPlayer = getPlayer(ctx, persp.oppSeat);
 
-  const ownerLabel = isMine ? 'Your Store' : `${player.name}`;
+  boardHost.innerHTML = '';
+  oppLabelEl = el('div', { className: 'mc-side-label is-opp', textContent: `${oppPlayer.name}’s side ←` }, boardHost);
+  boardEl = el('div', { className: 'mc-board', role: 'group', 'aria-label': 'Mancala wooden Kalah board' }, boardHost);
+  myLabelEl = el('div', { className: 'mc-side-label is-mine', textContent: `→ Your side (${myPlayer.name})` }, boardHost);
 
-  return `
-    <div
-      class="${cls}"
-      data-pit="${pitIndex}"
-      style="grid-area:${areaName};${delayStyle}"
-      aria-label="${escapeHtml(ownerLabel)} store: ${count} seeds"
-    >
-      <div class="mc-store-head">
-        <span class="mc-store-avatar" aria-hidden="true">${escapeHtml(getAvatar(player))}</span>
-        <span class="mc-store-label">${escapeHtml(isMine ? 'You' : player.name)}</span>
-      </div>
-      <div class="mc-store-well">
-        <div class="mc-pebbles-layer" aria-hidden="true">${buildPebblesHtml(pitIndex, count, true)}</div>
-        <div class="mc-store-count">${count}</div>
-      </div>
-    </div>
-  `;
-}
+  const buildStoreNode = (pitIndex, areaName, player, isMine, seat) => {
+    const store = el('div', {
+      className: `mc-store p${seat} ${isMine ? 'is-mine' : 'is-opp'}`,
+      'data-pit': pitIndex,
+    }, boardEl);
+    store.style.gridArea = areaName;
 
-function renderPit(pitIndex, areaName, isMine, seat, count, myTurn, state, animMap, move) {
-  const playable = isMine && myTurn && count > 0;
-  const isOrigin = move && move.pit === pitIndex;
-  const isLastLand = move && move.lastIndex === pitIndex;
-  const isCapturedFrom = move?.captured && move.captured.fromPit === pitIndex;
-  const isCapturedOpp = move?.captured && move.captured.oppositePit === pitIndex;
-  const inAnim = animMap.has(pitIndex);
+    const head = el('div', { className: 'mc-store-head' }, store);
+    const avatarEl = el('span', { className: 'mc-store-avatar', 'aria-hidden': 'true', textContent: getAvatar(player) }, head);
+    const labelEl = el('span', { className: 'mc-store-label', textContent: isMine ? 'You' : player.name }, head);
 
-  const cls = [
-    'mc-pit',
-    `p${seat}`,
-    isMine ? 'is-mine' : 'is-opp',
-    count === 0 ? 'is-empty' : '',
-    playable ? 'is-playable' : '',
-    inAnim ? 'is-sown-step' : '',
-    isOrigin ? 'is-origin' : '',
-    isLastLand ? 'is-last-land' : '',
-    isCapturedFrom ? 'is-captured-from' : '',
-    isCapturedOpp ? 'is-captured-opp' : '',
-  ].filter(Boolean).join(' ');
+    const well = el('div', { className: 'mc-store-well' }, store);
+    const pebbles = el('div', { className: 'mc-pebbles-layer', 'aria-hidden': 'true' }, well);
+    const countEl = el('div', { className: 'mc-store-count', textContent: '0' }, well);
 
-  const delayStyle = inAnim
-    ? `--step-delay:${animMap.get(pitIndex) * 70}ms;`
-    : '';
+    well.addEventListener('animationend', () => {
+      store.classList.remove('is-sown-step', 'is-captured-into');
+    });
+    countEl.addEventListener('animationend', () => {
+      countEl.classList.remove('is-count-pop');
+    });
 
-  const sideText = isMine ? 'Your pit' : 'Opponent pit';
-  const label = `${sideText}, ${count} seed${count === 1 ? '' : 's'}${playable ? '. Click to sow.' : ''}`;
+    pitNodes.set(pitIndex, { root: store, well, pebbles, countEl, avatarEl, labelEl, isStore: true, isMine, seat });
+  };
 
-  const tag = playable ? 'button' : 'div';
-  const interactiveAttrs = playable
-    ? `type="button" aria-label="${escapeHtml(label)}"`
-    : `aria-label="${escapeHtml(label)}"`;
+  const buildPitNode = (pitIndex, areaName, isMine, seat) => {
+    const pit = el(isMine ? 'button' : 'div', {
+      className: `mc-pit p${seat} ${isMine ? 'is-mine' : 'is-opp'}`,
+      'data-pit': pitIndex,
+      ...(isMine ? { type: 'button' } : {}),
+    }, boardEl);
+    pit.style.gridArea = areaName;
 
-  return `
-    <${tag}
-      class="${cls}"
-      data-pit="${pitIndex}"
-      style="grid-area:${areaName};${delayStyle}"
-      ${interactiveAttrs}
-    >
-      <div class="mc-pit-well">
-        <div class="mc-pebbles-layer" aria-hidden="true">${buildPebblesHtml(pitIndex, count, false)}</div>
-        <span class="mc-pit-badge">${count}</span>
-      </div>
-    </${tag}>
-  `;
+    const well = el('div', { className: 'mc-pit-well' }, pit);
+    const pebbles = el('div', { className: 'mc-pebbles-layer', 'aria-hidden': 'true' }, well);
+    const countEl = el('span', { className: 'mc-pit-badge', textContent: '0' }, well);
+
+    well.addEventListener('animationend', () => {
+      pit.classList.remove('is-sown-step');
+    });
+    countEl.addEventListener('animationend', () => {
+      countEl.classList.remove('is-count-pop');
+    });
+
+    pitNodes.set(pitIndex, { root: pit, well, pebbles, countEl, isStore: false, isMine, seat });
+  };
+
+  buildStoreNode(persp.oppStore, 'store-opp', oppPlayer, false, persp.oppSeat);
+  persp.oppPits.forEach((pitIdx, col) => buildPitNode(pitIdx, `opp-${col}`, false, persp.oppSeat));
+  persp.myPits.forEach((pitIdx, col) => buildPitNode(pitIdx, `me-${col}`, true, persp.mySeat));
+  buildStoreNode(persp.myStore, 'store-me', myPlayer, true, persp.mySeat);
 }
 
 function renderBoard(state, ctx) {
+  ensureBoardDOM(state, ctx);
+
   const mySeat = ctx?.mySeat ?? 0;
   const persp = getBoardPerspective(mySeat);
   const myPlayer = getPlayer(ctx, persp.mySeat);
@@ -454,7 +449,14 @@ function renderBoard(state, ctx) {
   const myTurn = state.status === 'playing' && state.turnSeat === mySeat;
   const pits = state.pits || Array(TOTAL_PITS).fill(0);
 
-  // Use lastMove for subtle highlights, and animate step-by-step on fresh activeEvent
+  oppLabelEl.textContent = `${oppPlayer.name}’s side ←`;
+  myLabelEl.textContent = `→ Your side (${myPlayer.name})`;
+  boardEl.className = [
+    'mc-board',
+    myTurn ? 'is-my-turn' : 'is-waiting',
+    `turn-p${state.turnSeat ?? mySeat}`,
+  ].join(' ');
+
   const move = state.lastMove || null;
   const animMap = new Map();
   if (activeEvent && Array.isArray(activeEvent.sownPath)) {
@@ -463,58 +465,87 @@ function renderBoard(state, ctx) {
     });
   }
 
-  const oppStoreHtml = renderStore(
-    persp.oppStore,
-    'store-opp',
-    oppPlayer,
-    false,
-    persp.oppSeat,
-    pits[persp.oppStore] ?? 0,
-    state,
-    animMap,
-    move?.lastIndex === persp.oppStore,
-    move?.captured?.intoStore === persp.oppStore
-  );
+  for (const [pitIndex, node] of pitNodes.entries()) {
+    const count = pits[pitIndex] ?? 0;
+    const prevCount = prevCounts ? prevCounts[pitIndex] : null;
+    const countChanged = prevCount !== null && prevCount !== count;
+    const inAnim = animMap.has(pitIndex);
+    const isLastLand = Boolean(move && move.lastIndex === pitIndex);
 
-  const myStoreHtml = renderStore(
-    persp.myStore,
-    'store-me',
-    myPlayer,
-    true,
-    persp.mySeat,
-    pits[persp.myStore] ?? 0,
-    state,
-    animMap,
-    move?.lastIndex === persp.myStore,
-    move?.captured?.intoStore === persp.myStore
-  );
+    if (node.isStore) {
+      const player = node.isMine ? myPlayer : oppPlayer;
+      const isCapturedTarget = Boolean(activeEvent && move?.captured?.intoStore === pitIndex);
+      node.avatarEl.textContent = getAvatar(player);
+      node.labelEl.textContent = node.isMine ? 'You' : player.name;
+      node.root.className = [
+        'mc-store',
+        `p${node.seat}`,
+        node.isMine ? 'is-mine' : 'is-opp',
+        state.status === 'playing' && state.turnSeat === node.seat ? 'is-turn-side' : '',
+        isLastLand ? 'is-last-land' : '',
+      ].filter(Boolean).join(' ');
+      node.root.setAttribute('aria-label', `${node.isMine ? 'Your Store' : player.name} store: ${count} seeds`);
 
-  let oppPitsHtml = '';
-  persp.oppPits.forEach((pitIdx, col) => {
-    oppPitsHtml += renderPit(pitIdx, `opp-${col}`, false, persp.oppSeat, pits[pitIdx] ?? 0, myTurn, state, animMap, move);
-  });
+      if (inAnim) {
+        node.root.style.setProperty('--step-delay', `${animMap.get(pitIndex) * 70}ms`);
+        node.root.classList.remove('is-sown-step');
+        void node.well.offsetWidth;
+        node.root.classList.add('is-sown-step');
+      } else {
+        node.root.style.removeProperty('--step-delay');
+      }
 
-  let myPitsHtml = '';
-  persp.myPits.forEach((pitIdx, col) => {
-    myPitsHtml += renderPit(pitIdx, `me-${col}`, true, persp.mySeat, pits[pitIdx] ?? 0, myTurn, state, animMap, move);
-  });
+      if (isCapturedTarget) {
+        node.root.classList.remove('is-captured-into');
+        void node.well.offsetWidth;
+        node.root.classList.add('is-captured-into');
+      }
+    } else {
+      const playable = node.isMine && myTurn && count > 0;
+      const isOrigin = Boolean(move && move.pit === pitIndex);
+      const isCapturedFrom = Boolean(move?.captured && move.captured.fromPit === pitIndex);
+      const isCapturedOpp = Boolean(move?.captured && move.captured.oppositePit === pitIndex);
 
-  const boardCls = [
-    'mc-board',
-    myTurn ? 'is-my-turn' : 'is-waiting',
-    `turn-p${state.turnSeat ?? mySeat}`,
-  ].join(' ');
+      node.root.className = [
+        'mc-pit',
+        `p${node.seat}`,
+        node.isMine ? 'is-mine' : 'is-opp',
+        count === 0 ? 'is-empty' : '',
+        playable ? 'is-playable' : '',
+        isOrigin ? 'is-origin' : '',
+        isLastLand ? 'is-last-land' : '',
+        isCapturedFrom ? 'is-captured-from' : '',
+        isCapturedOpp ? 'is-captured-opp' : '',
+      ].filter(Boolean).join(' ');
 
-  boardHost.innerHTML = `
-    <div class="mc-side-label is-opp">${escapeHtml(oppPlayer.name)}’s side ←</div>
-    <div class="${boardCls}" role="group" aria-label="Mancala wooden Kalah board">
-      ${oppStoreHtml}
-      ${oppPitsHtml}
-      ${myPitsHtml}
-      ${myStoreHtml}
-    </div>
-    <div class="mc-side-label is-mine">→ Your side (${escapeHtml(myPlayer.name)})</div>
-  `;
+      if (node.isMine) {
+        node.root.disabled = !playable;
+      }
+      const sideText = node.isMine ? 'Your pit' : 'Opponent pit';
+      node.root.setAttribute('aria-label', `${sideText}, ${count} seed${count === 1 ? '' : 's'}${playable ? '. Click to sow.' : ''}`);
+
+      if (inAnim) {
+        node.root.style.setProperty('--step-delay', `${animMap.get(pitIndex) * 70}ms`);
+        node.root.classList.remove('is-sown-step');
+        void node.well.offsetWidth;
+        node.root.classList.add('is-sown-step');
+      } else {
+        node.root.style.removeProperty('--step-delay');
+      }
+    }
+
+    if (prevCount === null || countChanged) {
+      node.pebbles.innerHTML = buildPebblesHtml(pitIndex, count, node.isStore);
+      node.countEl.textContent = String(count);
+      if (countChanged) {
+        node.countEl.classList.remove('is-count-pop');
+        void node.countEl.offsetWidth;
+        node.countEl.classList.add('is-count-pop');
+      }
+    }
+  }
+
+  prevCounts = [...pits];
 
   if (myTurn && hoveredPit !== null && isOwnPit(mySeat, hoveredPit) && (pits[hoveredPit] ?? 0) > 0) {
     applyPreviewClasses(simulateMove(state, mySeat, hoveredPit));
@@ -708,6 +739,12 @@ export default {
     boardHost = null;
     previewEl = null;
     footerEl = null;
+    builtMySeat = null;
+    boardEl = null;
+    oppLabelEl = null;
+    myLabelEl = null;
+    pitNodes.clear();
+    prevCounts = null;
     currentCtx = null;
     currentState = null;
     sending = false;

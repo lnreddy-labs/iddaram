@@ -1,0 +1,97 @@
+name: Test & Deploy to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cloud-run-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Run test suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+  deploy:
+    name: Deploy to Google Cloud Run
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Check Cloud Run secrets
+        id: check_secrets
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$GCP_PROJECT_ID" ] && [ -n "$GCP_WIF_PROVIDER" ] && [ -n "$GCP_SA" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping Cloud Run deploy — configure GCP_PROJECT_ID, GCP_WORKLOAD_IDENTITY_PROVIDER, and GCP_SERVICE_ACCOUNT repository secrets to enable auto-deploy."
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secrets.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        if: steps.check_secrets.outputs.ready == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK
+        if: steps.check_secrets.outputs.ready == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy service to Cloud Run
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE || 'iddaram' }}
+          METERED_DOMAIN: ${{ secrets.METERED_DOMAIN }}
+          METERED_API_KEY: ${{ secrets.METERED_API_KEY }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ -n "${METERED_DOMAIN:-}" ] && [ -n "${METERED_API_KEY:-}" ]; then
+            EXTRA_ARGS+=(--update-env-vars "METERED_DOMAIN=${METERED_DOMAIN},METERED_API_KEY=${METERED_API_KEY}")
+          fi
+
+          gcloud run deploy "$CLOUD_RUN_SERVICE" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --source=. \
+            --allow-unauthenticated \
+            --port=8080 \
+            --max-instances=1 \
+            --timeout=3600 \
+            --session-affinity \
+            --quiet \
+            "${EXTRA_ARGS[@]}"

@@ -417,12 +417,49 @@
   z-index: 6;
 }
 
+.snl-pawn.is-hop {
+  transition: left 0.095s linear, top 0.095s linear, transform 0.095s ease;
+  animation: snlPawnHop 0.14s ease-out;
+}
+
+.snl-pawn.is-landed {
+  animation: snlPawnLand 0.34s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
 .snl-pawn.is-climb {
   animation: snlPawnBounce 0.45s cubic-bezier(0.22, 1.45, 0.36, 1);
 }
 
 .snl-pawn.is-slide {
   animation: snlPawnWiggle 0.45s ease;
+}
+
+@keyframes snlPawnHop {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -68%) scale(1.14); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes snlPawnLand {
+  0% { transform: translate(-50%, -50%) scale(1.18); }
+  60% { transform: translate(-50%, -50%) scale(0.95); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+
+.snl-ladder.is-triggered {
+  filter: drop-shadow(0 0 10px rgba(244, 196, 72, 0.95));
+  animation: snlFxPulse 0.7s ease-in-out;
+}
+
+.snl-snake.is-triggered {
+  filter: drop-shadow(0 0 10px rgba(224, 90, 71, 0.9));
+  animation: snlFxPulse 0.7s ease-in-out;
+}
+
+@keyframes snlFxPulse {
+  0%, 100% { opacity: 1; }
+  40% { opacity: 0.72; }
+  70% { opacity: 1; }
 }
 
 @keyframes snlPawnBounce {
@@ -658,5 +695,21 @@
     min-height: 46px;
     font-size: 0.92rem;
     padding: 10px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snl-pawn {
+    transition: none;
+  }
+  .snl-pawn.is-hop,
+  .snl-pawn.is-landed,
+  .snl-pawn.is-climb,
+  .snl-pawn.is-slide,
+  .snl-die-svg.is-tumbling,
+  .snl-ladder.is-triggered,
+  .snl-snake.is-triggered,
+  .snl-callout {
+    animation: none !important;
   }
 }

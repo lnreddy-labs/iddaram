@@ -14,6 +14,15 @@ let sending = false;
 let boardClickHandler = null;
 let boardKeyHandler = null;
 
+// Persistent SVG board nodes
+let builtSize = 0;
+let boardSvg = null;
+let boxNodes = new Map();
+let edgeNodes = new Map();
+let dotNodes = new Map();
+let lastMoveSig = '';
+let lastBonusSig = '';
+
 function el(tag, attrs = {}, parent = null) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -144,12 +153,18 @@ function renderHud(state, ctx) {
 function renderBonusBanner(state, ctx) {
   const claimedCount = state.lastClaimed?.length || 0;
   if (state.status !== 'playing' || claimedCount === 0 || !state.lastLine) {
+    lastBonusSig = '';
     bonusEl.className = 'db-bonus-banner is-hidden';
     bonusEl.innerHTML = '';
     return;
   }
 
-  const scorerSeat = state.lastLine.seat;
+  const ll = state.lastLine;
+  const sig = `${ll.orientation}:${ll.row}:${ll.col}:${ll.seat}:${claimedCount}`;
+  const isNewBonus = sig !== lastBonusSig;
+  lastBonusSig = sig;
+
+  const scorerSeat = ll.seat;
   const isMe = scorerSeat === (ctx?.mySeat ?? 0);
   const scorer = getPlayer(ctx, scorerSeat);
   const boxLabel = claimedCount === 2 ? 'Double box! +2' : '+1 box';
@@ -159,27 +174,27 @@ function renderBonusBanner(state, ctx) {
 
   bonusEl.className = `db-bonus-banner ${scorerSeat === 0 ? 'p0' : 'p1'}`;
   bonusEl.innerHTML = `<span class="db-bonus-spark">✨</span><span>${escapeHtml(headline)}</span>`;
-  // Restart pop animation cleanly on subsequent chains
-  void bonusEl.offsetWidth;
-  bonusEl.classList.add('is-pop');
+  if (isNewBonus) {
+    void bonusEl.offsetWidth;
+    bonusEl.classList.add('is-pop');
+  }
 }
 
-function renderBoard(state, ctx) {
-  const size = state.size || 4;
-  const total = PAD * 2 + size * CELL;
-  const myTurn = state.status === 'playing' && state.turnSeat === (ctx?.mySeat ?? 0);
-  const turnCls = state.turnSeat === 0 ? 'turn-p0' : 'turn-p1';
-  const p0 = getPlayer(ctx, 0);
-  const p1 = getPlayer(ctx, 1);
+function ensureBoardSvg(size) {
+  if (boardSvg && builtSize === size) return;
+  builtSize = size;
+  boxNodes.clear();
+  edgeNodes.clear();
+  dotNodes.clear();
 
-  const svg = svgEl('svg', {
-    class: `db-svg ${myTurn ? `can-play ${turnCls}` : 'is-waiting'}`,
+  const total = PAD * 2 + size * CELL;
+  boardSvg = svgEl('svg', {
+    class: 'db-svg is-waiting',
     viewBox: `0 0 ${total} ${total}`,
     role: 'group',
     'aria-label': `Dots and Boxes ${size} by ${size} grid`,
   });
 
-  // Soft stationery grid backdrop
   svgEl('rect', {
     class: 'db-grid-bg',
     x: PAD - 18,
@@ -188,24 +203,26 @@ function renderBoard(state, ctx) {
     height: size * CELL + 36,
     rx: 20,
     ry: 20,
-  }, svg);
+  }, boardSvg);
 
-  // 1. Claimed boxes layer
-  const boxesGroup = svgEl('g', { class: 'db-boxes' }, svg);
+  const boxesGroup = svgEl('g', { class: 'db-boxes' }, boardSvg);
+  const guidesGroup = svgEl('g', { class: 'db-guides' }, boardSvg);
+  const linesGroup = svgEl('g', { class: 'db-lines' }, boardSvg);
+  const hitsGroup = svgEl('g', { class: 'db-hits' }, boardSvg);
+  const dotsGroup = svgEl('g', { class: 'db-dots' }, boardSvg);
+
+  // 1. Pre-create persistent boxes
+  const inset = 6;
+  const markSize = size >= 6 ? 24 : size === 5 ? 26 : 30;
   for (let r = 0; r < size; r += 1) {
     for (let c = 0; c < size; c += 1) {
-      const owner = state.boxes?.[r]?.[c];
-      if (owner !== 0 && owner !== 1) continue;
-      const isNew = isLastClaimed(state.lastClaimed, r, c);
       const x = PAD + c * CELL;
       const y = PAD + r * CELL;
       const cx = x + CELL / 2;
       const cy = y + CELL / 2;
-      const inset = 6;
-      const ownerPlayer = owner === 0 ? p0 : p1;
 
-      const boxG = svgEl('g', {
-        class: `db-box p${owner}${isNew ? ' is-new' : ''}`,
+      const g = svgEl('g', {
+        class: 'db-box is-empty',
         style: `transform-origin: ${cx}px ${cy}px`,
       }, boxesGroup);
 
@@ -217,144 +234,179 @@ function renderBoard(state, ctx) {
         height: CELL - inset * 2,
         rx: 12,
         ry: 12,
-      }, boxG);
+      }, g);
 
-      const markText = svgEl('text', {
+      const mark = svgEl('text', {
         class: 'db-box-mark',
         x: cx,
         y: cy + 2,
         'text-anchor': 'middle',
         'dominant-baseline': 'central',
-        'font-size': size >= 6 ? 24 : size === 5 ? 26 : 30,
-      }, boxG);
-      markText.textContent = getBoxMark(ownerPlayer);
+        'font-size': markSize,
+      }, g);
+
+      g.addEventListener('animationend', () => g.classList.remove('is-new'));
+      boxNodes.set(`${r}:${c}`, { g, mark, owner: null });
     }
   }
 
-  // 2. Subtle dashed guide lines for undrawn edges
-  const guidesGroup = svgEl('g', { class: 'db-guides' }, svg);
-  for (let r = 0; r <= size; r += 1) {
-    for (let c = 0; c < size; c += 1) {
-      if (state.hLines?.[r]?.[c] !== null) continue;
-      svgEl('line', {
-        class: 'db-guide-line',
-        x1: PAD + c * CELL,
-        y1: PAD + r * CELL,
-        x2: PAD + (c + 1) * CELL,
-        y2: PAD + r * CELL,
-      }, guidesGroup);
-    }
-  }
-  for (let r = 0; r < size; r += 1) {
-    for (let c = 0; c <= size; c += 1) {
-      if (state.vLines?.[r]?.[c] !== null) continue;
-      svgEl('line', {
-        class: 'db-guide-line',
-        x1: PAD + c * CELL,
-        y1: PAD + r * CELL,
-        x2: PAD + c * CELL,
-        y2: PAD + (r + 1) * CELL,
-      }, guidesGroup);
-    }
-  }
-
-  // 3. Drawn player lines layer (with last-line pulse halo)
-  const linesGroup = svgEl('g', { class: 'db-lines' }, svg);
-  const drawCompletedLine = (orientation, r, c, owner, x1, y1, x2, y2) => {
-    const last = isLastLine(state.lastLine, orientation, r, c);
-    if (last) {
-      svgEl('line', {
-        class: `db-line-pulse p${owner}`,
-        x1, y1, x2, y2,
-      }, linesGroup);
-    }
-    svgEl('line', {
-      class: `db-line p${owner}${last ? ' is-last' : ''}`,
-      x1, y1, x2, y2,
+  // 2–4. Pre-create persistent edge guides, ink lines, pulse halos, and hit targets
+  const registerEdge = (orientation, r, c, x1, y1, x2, y2, hx1, hy1, hx2, hy2) => {
+    const guide = svgEl('line', { class: 'db-guide-line', x1, y1, x2, y2 }, guidesGroup);
+    const pulse = svgEl('line', { class: 'db-line-pulse is-hidden', x1, y1, x2, y2 }, linesGroup);
+    const line = svgEl('line', {
+      class: 'db-line is-hidden',
+      x1,
+      y1,
+      x2,
+      y2,
+      pathLength: '100',
     }, linesGroup);
+    line.addEventListener('animationend', () => line.classList.remove('is-drawing'));
+
+    const hitGroup = svgEl('g', {
+      class: 'db-edge-target is-hidden',
+      role: 'button',
+      tabindex: '0',
+      'data-o': orientation,
+      'data-r': r,
+      'data-c': c,
+      'aria-label': `Draw ${orientation === 'h' ? 'horizontal' : 'vertical'} line at row ${r + 1}, column ${c + 1}`,
+    }, hitsGroup);
+    svgEl('line', { class: 'db-edge-preview', x1, y1, x2, y2 }, hitGroup);
+    svgEl('line', { class: 'db-edge-hit', x1: hx1, y1: hy1, x2: hx2, y2: hy2 }, hitGroup);
+
+    edgeNodes.set(`${orientation}:${r}:${c}`, { guide, pulse, line, hitGroup, owner: null });
   };
 
   for (let r = 0; r <= size; r += 1) {
     for (let c = 0; c < size; c += 1) {
-      const owner = state.hLines?.[r]?.[c];
-      if (owner !== 0 && owner !== 1) continue;
       const x1 = PAD + c * CELL;
-      const y1 = PAD + r * CELL;
-      drawCompletedLine('h', r, c, owner, x1, y1, x1 + CELL, y1);
+      const y = PAD + r * CELL;
+      const x2 = x1 + CELL;
+      registerEdge('h', r, c, x1, y, x2, y, x1 + HIT_INSET, y, x2 - HIT_INSET, y);
     }
   }
   for (let r = 0; r < size; r += 1) {
     for (let c = 0; c <= size; c += 1) {
-      const owner = state.vLines?.[r]?.[c];
-      if (owner !== 0 && owner !== 1) continue;
-      const x1 = PAD + c * CELL;
+      const x = PAD + c * CELL;
       const y1 = PAD + r * CELL;
-      drawCompletedLine('v', r, c, owner, x1, y1, x1, y1 + CELL);
+      const y2 = y1 + CELL;
+      registerEdge('v', r, c, x, y1, x, y2, x, y1 + HIT_INSET, x, y2 - HIT_INSET);
     }
   }
 
-  // 4. Interactive wide hit targets + hover preview for undrawn edges
-  if (myTurn) {
-    const hitsGroup = svgEl('g', { class: 'db-hits' }, svg);
-    const addTarget = (orientation, r, c, x1, y1, x2, y2, hx1, hy1, hx2, hy2) => {
-      const g = svgEl('g', {
-        class: 'db-edge-target',
-        role: 'button',
-        tabindex: '0',
-        'data-o': orientation,
-        'data-r': r,
-        'data-c': c,
-        'aria-label': `Draw ${orientation === 'h' ? 'horizontal' : 'vertical'} line at row ${r + 1}, column ${c + 1}`,
-      }, hitsGroup);
-
-      svgEl('line', {
-        class: 'db-edge-preview',
-        x1, y1, x2, y2,
-      }, g);
-
-      svgEl('line', {
-        class: 'db-edge-hit',
-        x1: hx1, y1: hy1, x2: hx2, y2: hy2,
-      }, g);
-    };
-
-    for (let r = 0; r <= size; r += 1) {
-      for (let c = 0; c < size; c += 1) {
-        if (state.hLines?.[r]?.[c] !== null) continue;
-        const x1 = PAD + c * CELL;
-        const y = PAD + r * CELL;
-        const x2 = x1 + CELL;
-        addTarget('h', r, c, x1, y, x2, y, x1 + HIT_INSET, y, x2 - HIT_INSET, y);
-      }
-    }
-    for (let r = 0; r < size; r += 1) {
-      for (let c = 0; c <= size; c += 1) {
-        if (state.vLines?.[r]?.[c] !== null) continue;
-        const x = PAD + c * CELL;
-        const y1 = PAD + r * CELL;
-        const y2 = y1 + CELL;
-        addTarget('v', r, c, x, y1, x, y2, x, y1 + HIT_INSET, x, y2 - HIT_INSET);
-      }
-    }
-  }
-
-  // 5. Dots layer (always crisp on top)
-  const dotsGroup = svgEl('g', { class: 'db-dots' }, svg);
+  // 5. Pre-create persistent dots on top
   const dotRadius = size >= 6 ? 6.2 : size === 5 ? 6.8 : 7.5;
   for (let r = 0; r <= size; r += 1) {
     for (let c = 0; c <= size; c += 1) {
-      const lastDot = isEndpointOfLastLine(state.lastLine, r, c);
-      svgEl('circle', {
-        class: `db-dot${lastDot ? ` is-last p${state.lastLine.seat}` : ''}`,
+      const dot = svgEl('circle', {
+        class: 'db-dot',
         cx: PAD + c * CELL,
         cy: PAD + r * CELL,
-        r: lastDot ? dotRadius + 1.4 : dotRadius,
+        r: dotRadius,
       }, dotsGroup);
+      dotNodes.set(`${r}:${c}`, { dot, baseRadius: dotRadius });
     }
   }
 
   boardHost.innerHTML = '';
-  boardHost.appendChild(svg);
+  boardHost.appendChild(boardSvg);
+}
+
+function renderBoard(state, ctx) {
+  const size = state.size || 4;
+  ensureBoardSvg(size);
+
+  const myTurn = state.status === 'playing' && state.turnSeat === (ctx?.mySeat ?? 0);
+  const turnCls = state.turnSeat === 0 ? 'turn-p0' : 'turn-p1';
+  const p0 = getPlayer(ctx, 0);
+  const p1 = getPlayer(ctx, 1);
+
+  const ll = state.lastLine;
+  const moveSig = ll ? `${ll.orientation}:${ll.row}:${ll.col}:${ll.seat}` : '';
+  const isFreshMove = Boolean(moveSig && moveSig !== lastMoveSig && lastMoveSig !== '__INIT__');
+  if (lastMoveSig === '') {
+    lastMoveSig = moveSig || '__INIT__';
+  } else {
+    lastMoveSig = moveSig || '__INIT__';
+  }
+
+  boardSvg.setAttribute('class', `db-svg ${myTurn ? `can-play ${turnCls}` : 'is-waiting'}`);
+
+  // Patch boxes in place
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      const node = boxNodes.get(`${r}:${c}`);
+      if (!node) continue;
+      const owner = state.boxes?.[r]?.[c];
+      const validOwner = owner === 0 || owner === 1 ? owner : null;
+      const newlyClaimed = validOwner !== null && node.owner === null && isFreshMove && isLastClaimed(state.lastClaimed, r, c);
+      node.owner = validOwner;
+
+      if (validOwner === null) {
+        node.g.setAttribute('class', 'db-box is-empty');
+        node.mark.textContent = '';
+      } else {
+        const ownerPlayer = validOwner === 0 ? p0 : p1;
+        node.mark.textContent = getBoxMark(ownerPlayer);
+        node.g.setAttribute('class', `db-box p${validOwner}`);
+        if (newlyClaimed) {
+          void node.g.getBoundingClientRect();
+          node.g.classList.add('is-new');
+        }
+      }
+    }
+  }
+
+  // Patch edges in place
+  const updateEdge = (orientation, r, c, ownerRaw) => {
+    const node = edgeNodes.get(`${orientation}:${r}:${c}`);
+    if (!node) return;
+    const owner = ownerRaw === 0 || ownerRaw === 1 ? ownerRaw : null;
+    const newlyDrawn = owner !== null && node.owner === null && isFreshMove;
+    node.owner = owner;
+
+    const isUndrawn = owner === null;
+    const last = !isUndrawn && isLastLine(state.lastLine, orientation, r, c);
+
+    node.guide.classList.toggle('is-hidden', !isUndrawn);
+    node.hitGroup.classList.toggle('is-hidden', !(isUndrawn && myTurn));
+
+    if (isUndrawn) {
+      node.line.setAttribute('class', 'db-line is-hidden');
+      node.pulse.setAttribute('class', 'db-line-pulse is-hidden');
+    } else {
+      node.line.setAttribute('class', `db-line p${owner}${last ? ' is-last' : ''}`);
+      if (newlyDrawn) {
+        void node.line.getBoundingClientRect();
+        node.line.classList.add('is-drawing');
+      }
+      node.pulse.setAttribute('class', last ? `db-line-pulse p${owner}` : 'db-line-pulse is-hidden');
+    }
+  };
+
+  for (let r = 0; r <= size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      updateEdge('h', r, c, state.hLines?.[r]?.[c]);
+    }
+  }
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c <= size; c += 1) {
+      updateEdge('v', r, c, state.vLines?.[r]?.[c]);
+    }
+  }
+
+  // Patch dots in place
+  for (let r = 0; r <= size; r += 1) {
+    for (let c = 0; c <= size; c += 1) {
+      const node = dotNodes.get(`${r}:${c}`);
+      if (!node) continue;
+      const lastDot = isEndpointOfLastLine(state.lastLine, r, c);
+      node.dot.setAttribute('class', `db-dot${lastDot ? ` is-last p${state.lastLine.seat}` : ''}`);
+      node.dot.setAttribute('r', String(lastDot ? node.baseRadius + 1.4 : node.baseRadius));
+    }
+  }
 }
 
 function renderFooter(state) {
@@ -471,6 +523,13 @@ export default {
     hudEl = null;
     bonusEl = null;
     footerEl = null;
+    builtSize = 0;
+    boardSvg = null;
+    boxNodes.clear();
+    edgeNodes.clear();
+    dotNodes.clear();
+    lastMoveSig = '';
+    lastBonusSig = '';
     currentCtx = null;
     currentState = null;
     sending = false;

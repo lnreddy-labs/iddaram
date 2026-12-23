@@ -282,6 +282,14 @@
   fill: var(--ink);
 }
 
+.db-box.is-empty,
+.db-guide-line.is-hidden,
+.db-line.is-hidden,
+.db-line-pulse.is-hidden,
+.db-edge-target.is-hidden {
+  display: none;
+}
+
 .db-box.is-new {
   animation: dbBoxClaim 0.38s cubic-bezier(0.2, 1.35, 0.35, 1) both;
 }
@@ -297,6 +305,16 @@
   stroke-width: 9;
   stroke-linecap: round;
   transition: stroke 0.2s ease;
+}
+
+.db-line.is-drawing {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: dbLineDraw 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes dbLineDraw {
+  to { stroke-dashoffset: 0; }
 }
 
 .db-line.p0 { stroke: var(--p0); }
@@ -446,5 +464,14 @@
 
   .db-board-card {
     padding: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-box.is-new,
+  .db-line.is-drawing,
+  .db-line-pulse,
+  .db-bonus-banner.is-pop {
+    animation: none !important;
   }
 }

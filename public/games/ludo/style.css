@@ -464,7 +464,62 @@
 
 /* Tokens (Pawns) */
 .ld-token {
-  transition: transform 0.22s cubic-bezier(0.22, 1.35, 0.36, 1);
+  transition: transform 0.36s cubic-bezier(0.22, 1.18, 0.36, 1);
+  will-change: transform;
+}
+
+.ld-token-inner {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ld-token-inner.is-hopping {
+  animation: ldTokenHop 0.36s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.ld-token-inner.is-home-pop {
+  animation: ldHomeSparkle 0.48s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+.ld-token-halo.is-hidden,
+.ld-token-last-ring.is-hidden {
+  display: none;
+}
+
+@keyframes ldTokenHop {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-11px) scale(1.16); }
+  80% { transform: translateY(1px) scale(0.96); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes ldHomeSparkle {
+  0% { transform: scale(0.75); }
+  50% { transform: scale(1.32) translateY(-6px); }
+  100% { transform: scale(1); }
+}
+
+.ld-fx-ring {
+  fill: none;
+  stroke-width: 4;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ldFxBurst 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ld-fx-ring.is-capture {
+  stroke: var(--danger);
+}
+
+.ld-fx-ring.is-home {
+  stroke: var(--gold);
+  stroke-width: 4.5;
+}
+
+@keyframes ldFxBurst {
+  0% { transform: scale(0.6); opacity: 0.95; stroke-width: 5; }
+  100% { transform: scale(2.8); opacity: 0; stroke-width: 1; }
 }
 
 .ld-token.is-movable {
@@ -816,5 +871,20 @@
   .ld-die-face {
     width: 58px;
     height: 58px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-token {
+    transition: none;
+  }
+  .ld-token-inner.is-hopping,
+  .ld-token-inner.is-home-pop,
+  .ld-fx-ring,
+  .ld-die-face.is-rolling,
+  .ld-token-halo,
+  .ld-preview-ring,
+  .ld-banner.is-pop {
+    animation: none !important;
   }
 }

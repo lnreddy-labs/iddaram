@@ -155,7 +155,24 @@
   color: var(--gold-dark);
   border: 1.5px solid var(--gold);
   box-shadow: var(--shadow-sm);
+}
+
+.sos-combo-badge.is-hidden {
+  display: none;
+}
+
+.sos-combo-badge.is-pop {
   animation: sosComboPop 0.35s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.sos-score-num.is-score-pop {
+  animation: sosScorePop 0.32s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+@keyframes sosScorePop {
+  0% { transform: scale(0.84); }
+  55% { transform: scale(1.26); }
+  100% { transform: scale(1); }
 }
 
 .sos-combo-badge.p0 {
@@ -358,7 +375,10 @@
   border-color: var(--gold);
   background: var(--gold-soft);
   box-shadow: 0 0 0 2.5px rgba(217, 155, 38, 0.28);
-  animation: sosCellPop 0.24s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.sos-cell.is-stamp {
+  animation: sosCellPop 0.26s cubic-bezier(0.22, 1.45, 0.36, 1);
 }
 
 .sos-cell.is-hot {
@@ -366,7 +386,8 @@
 }
 
 @keyframes sosCellPop {
-  0% { transform: scale(0.84); }
+  0% { transform: scale(0.74); }
+  65% { transform: scale(1.06); }
   100% { transform: scale(1); }
 }
 
@@ -396,14 +417,16 @@
 }
 
 .sos-line.is-new {
-  opacity: 0.72;
+  opacity: 0.78;
   stroke-width: 15;
-  animation: sosLineFlash 0.45s ease-out;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: sosLineDraw 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes sosLineFlash {
-  0% { opacity: 0.95; stroke-width: 20; }
-  100% { opacity: 0.72; stroke-width: 15; }
+@keyframes sosLineDraw {
+  0% { stroke-dashoffset: 100; opacity: 0.95; stroke-width: 19; }
+  100% { stroke-dashoffset: 0; opacity: 0.78; stroke-width: 15; }
 }
 
 .sos-tip {
@@ -451,5 +474,15 @@
 
   .sos-tip {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sos-cell.is-stamp,
+  .sos-line.is-new,
+  .sos-combo-badge.is-pop,
+  .sos-score-num.is-score-pop {
+    animation: none !important;
+    stroke-dashoffset: 0;
   }
 }

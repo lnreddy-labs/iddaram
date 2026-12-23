@@ -57,6 +57,9 @@ let activeSlideTimeout = null;
 let activeTumbleTimeout = null;
 let activeTumbleInterval = null;
 let activeAnimUnlockTimeout = null;
+let hopTimeouts = [];
+let fxClearTimeout = null;
+let lastCalloutHtml = '';
 
 function clearTimers() {
   if (activeSlideTimeout) {
@@ -75,6 +78,12 @@ function clearTimers() {
     clearTimeout(activeAnimUnlockTimeout);
     activeAnimUnlockTimeout = null;
   }
+  if (fxClearTimeout) {
+    clearTimeout(fxClearTimeout);
+    fxClearTimeout = null;
+  }
+  for (const tid of hopTimeouts) clearTimeout(tid);
+  hopTimeouts = [];
 }
 
 function getRollKey(state) {
@@ -591,10 +600,12 @@ function render(state, ctx) {
     chips[1].textContent = state.settings?.extraOnSix === false ? 'No bonus on 6' : '6 = Bonus roll';
   }
 
-  // Patch callout
+  // Patch callout only when its markup changes so unrelated updates don't re-trigger animations
   const oldCallout = rootEl.querySelector('.snl-callout');
-  if (oldCallout) {
-    oldCallout.outerHTML = renderCallout(state, players);
+  const nextCalloutHtml = renderCallout(state, players);
+  if (oldCallout && nextCalloutHtml !== lastCalloutHtml) {
+    lastCalloutHtml = nextCalloutHtml;
+    oldCallout.outerHTML = nextCalloutHtml;
   }
 
   // Patch pawn active states & positions
@@ -678,20 +689,16 @@ function runRollAnimation(state, ctx) {
     return;
   }
 
-  // Keep Roll button cleanly locked until dice + climb/slide finish so no rapid double-roll skips a turn!
+  // Keep Roll button cleanly locked until dice + step-by-step hop + climb/slide finish!
   animLock = true;
   isTumbling = true;
   let tick = 0;
   displayedDice = ((lr.dice + 2) % 6) + 1;
 
-  // Hold moved pawn at mid tile momentarily if there's a ladder or snake
-  if (lr.climbed || lr.bitten) {
-    const nextPos = [...(state.positions || [0, 0])];
-    nextPos[lr.seat] = lr.mid;
-    displayPositions = nextPos;
-  } else {
-    displayPositions = [...(state.positions || [0, 0])];
-  }
+  // Hold moved pawn at starting square during the dice tumble
+  const startPos = [...(state.positions || [0, 0])];
+  startPos[lr.seat] = lr.from;
+  displayPositions = startPos;
 
   render(state, ctx);
 
@@ -702,7 +709,12 @@ function runRollAnimation(state, ctx) {
     if (dieWrap) {
       dieWrap.innerHTML = buildDiceSvg(displayedDice, { tumbling: true, empty: false });
     }
-  }, 85);
+  }, 80);
+
+  const tumbleMs = 340;
+  const stepMs = 95;
+  const hopCount = (!lr.overshot && lr.mid > lr.from) ? (lr.mid - lr.from) : 0;
+  const hopsFinishMs = tumbleMs + hopCount * stepMs;
 
   activeTumbleTimeout = setTimeout(() => {
     if (activeTumbleInterval) {
@@ -712,23 +724,65 @@ function runRollAnimation(state, ctx) {
     isTumbling = false;
     displayedDice = lr.dice;
     render(state, ctx);
-    playRollFeedback(state, lr, ctx);
-  }, 360);
+
+    if (hopCount > 0) {
+      for (let step = 1; step <= hopCount; step += 1) {
+        const tid = setTimeout(() => {
+          const nextPos = [...displayPositions];
+          nextPos[lr.seat] = lr.from + step;
+          displayPositions = nextPos;
+          updatePawnNodes();
+          const pawn = rootEl?.querySelector(`.snl-pawn[data-seat="${lr.seat}"]`);
+          if (pawn) {
+            pawn.classList.remove('is-hop');
+            void pawn.offsetWidth;
+            pawn.classList.add('is-hop');
+          }
+          if (step === hopCount && !lr.climbed && !lr.bitten) {
+            playRollFeedback(state, lr, ctx);
+            if (pawn) {
+              pawn.classList.remove('is-landed');
+              void pawn.offsetWidth;
+              pawn.classList.add('is-landed');
+            }
+          } else {
+            ctx?.audio?.click?.();
+          }
+        }, (step - 1) * stepMs + 20);
+        hopTimeouts.push(tid);
+      }
+    } else {
+      displayPositions = [...(state.positions || [0, 0])];
+      updatePawnNodes();
+      playRollFeedback(state, lr, ctx);
+    }
+  }, tumbleMs);
 
   if (lr.climbed || lr.bitten) {
     activeSlideTimeout = setTimeout(() => {
+      // Glow the triggered ladder or snake SVG element
+      const sel = lr.climbed
+        ? `.snl-ladder[data-ladder="${lr.mid}-${lr.to}"]`
+        : `.snl-snake[data-snake="${lr.mid}-${lr.to}"]`;
+      const fxNode = rootEl?.querySelector(sel);
+      if (fxNode) {
+        fxNode.classList.add('is-triggered');
+        fxClearTimeout = setTimeout(() => fxNode.classList.remove('is-triggered'), 950);
+      }
+
       displayPositions = [...(state.positions || [0, 0])];
       updatePawnNodes();
+      playRollFeedback(state, lr, ctx);
       const pawn = rootEl?.querySelector(`.snl-pawn[data-seat="${lr.seat}"]`);
       if (pawn) {
-        pawn.classList.remove('is-climb', 'is-slide');
+        pawn.classList.remove('is-hop', 'is-climb', 'is-slide');
         void pawn.offsetWidth;
         pawn.classList.add(lr.climbed ? 'is-climb' : 'is-slide');
       }
-    }, 500);
+    }, hopsFinishMs + 140);
   }
 
-  const totalLockMs = (lr.climbed || lr.bitten) ? 900 : 480;
+  const totalLockMs = (lr.climbed || lr.bitten) ? (hopsFinishMs + 640) : (hopsFinishMs + 180);
   activeAnimUnlockTimeout = setTimeout(() => {
     activeAnimUnlockTimeout = null;
     animLock = false;
@@ -771,6 +825,7 @@ export default {
     displayPositions = [...(state?.positions || [0, 0])];
     displayedDice = state?.diceValue ?? null;
     lastAnimatedRollKey = getRollKey(state);
+    lastCalloutHtml = renderCallout(state, ctx?.players || []);
     rootEl.addEventListener('click', onClick);
     rootEl.innerHTML = buildShell(state, ctx);
     currentState = state;
@@ -824,5 +879,6 @@ export default {
     displayPositions = [0, 0];
     displayedDice = null;
     lastAnimatedRollKey = '';
+    lastCalloutHtml = '';
   },
 };

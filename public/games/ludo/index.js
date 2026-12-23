@@ -72,7 +72,15 @@ let hudEl = null;
 let bannerEl = null;
 let boardHost = null;
 let dockEl = null;
+let boardSvg = null;
 let previewLayer = null;
+let fxLayer = null;
+let tokensLayer = null;
+let tokenNodes = new Map();
+let builtBoardSig = '';
+let lastBannerKey = '';
+let lastMoveFxKey = '';
+let lastPositionsKey = '';
 let currentState = null;
 let currentCtx = null;
 let sending = false;
@@ -586,24 +594,141 @@ function clearDestinationPreview() {
   if (previewLayer) previewLayer.innerHTML = '';
 }
 
+function spawnBoardBurst(x, y, kind, seat) {
+  if (!fxLayer) return;
+  const ring = svgEl('circle', {
+    class: `ld-fx-ring is-${kind} p${seat}`,
+    cx: x.toFixed(1),
+    cy: y.toFixed(1),
+    r: kind === 'capture' ? '12' : '10',
+  }, fxLayer);
+  const cleanup = () => {
+    if (ring.parentNode) ring.parentNode.removeChild(ring);
+  };
+  ring.addEventListener('animationend', cleanup, { once: true });
+  setTimeout(cleanup, 750);
+}
+
+function createPersistentToken(seat, idx) {
+  const r = 13.5;
+  const g = svgEl('g', {
+    class: `ld-token p${seat}`,
+    'data-seat': String(seat),
+    'data-tidx': String(idx),
+  });
+
+  const inner = svgEl('g', { class: 'ld-token-inner' }, g);
+
+  const halo = svgEl('circle', {
+    class: `ld-token-halo p${seat} is-hidden`,
+    cx: 0,
+    cy: 0,
+    r: r + 5,
+  }, inner);
+
+  const lastRing = svgEl('circle', {
+    class: `ld-token-last-ring p${seat} is-hidden`,
+    cx: 0,
+    cy: 0,
+    r: r + 3.5,
+  }, inner);
+
+  // Soft ground shadow
+  svgEl('ellipse', {
+    class: 'ld-token-shadow',
+    cx: 0,
+    cy: 3.5,
+    rx: r - 0.5,
+    ry: r - 2,
+  }, inner);
+
+  // Token outer body
+  svgEl('circle', {
+    class: `ld-token-body p${seat}`,
+    cx: 0,
+    cy: 0,
+    r,
+  }, inner);
+
+  // Inner crisp collar
+  svgEl('circle', {
+    class: 'ld-token-collar',
+    cx: 0,
+    cy: -0.5,
+    r: r - 4.2,
+  }, inner);
+
+  // Center glossy bead
+  svgEl('circle', {
+    class: `ld-token-core p${seat}`,
+    cx: 0,
+    cy: -0.5,
+    r: r - 6.8,
+  }, inner);
+
+  // Specular shine
+  svgEl('ellipse', {
+    class: 'ld-token-shine',
+    cx: -3.5,
+    cy: -4.2,
+    rx: 3.2,
+    ry: 1.9,
+    transform: 'rotate(-28 -3.5 -4.2)',
+  }, inner);
+
+  inner.addEventListener('animationend', () => {
+    inner.classList.remove('is-hopping', 'is-home-pop');
+  });
+
+  return { g, inner, halo, lastRing, seat, idx, lastPos: null };
+}
+
+function ensurePersistentBoard(state, ctx) {
+  const count = state.tokensPerPlayer || 4;
+  const p0Name = getPlayer(ctx, 0).name;
+  const p1Name = getPlayer(ctx, 1).name;
+  const sig = `${count}:${p0Name}:${p1Name}`;
+  if (boardSvg && builtBoardSig === sig) return;
+
+  builtBoardSig = sig;
+  tokenNodes.clear();
+
+  boardSvg = svgEl('svg', {
+    class: 'ld-svg',
+    viewBox: `0 0 ${BOARD_SIZE} ${BOARD_SIZE}`,
+    role: 'group',
+    'aria-label': 'Ludo 2-player board',
+  });
+
+  drawTrackBoard(boardSvg, state, ctx);
+
+  // Destination preview & FX layers (above board, below tokens)
+  previewLayer = svgEl('g', { class: 'ld-preview-layer' }, boardSvg);
+  fxLayer = svgEl('g', { class: 'ld-fx-layer' }, boardSvg);
+  tokensLayer = svgEl('g', { class: 'ld-tokens' }, boardSvg);
+
+  for (let seat = 0; seat < 2; seat += 1) {
+    for (let idx = 0; idx < count; idx += 1) {
+      const node = createPersistentToken(seat, idx);
+      tokensLayer.appendChild(node.g);
+      tokenNodes.set(`${seat}:${idx}`, node);
+    }
+  }
+
+  boardHost.innerHTML = '';
+  boardHost.appendChild(boardSvg);
+}
+
 function renderBoard(state, ctx) {
+  ensurePersistentBoard(state, ctx);
+
   const mySeat = ctx?.mySeat ?? 0;
   const myTurn = state.status === 'playing' && state.turnSeat === mySeat;
   const canMove = myTurn && state.phase === 'move';
   const movableSet = new Set(canMove ? (state.movableTokens || []) : []);
   const count = state.tokensPerPlayer || 4;
 
-  const svg = svgEl('svg', {
-    class: `ld-svg${canMove ? ` is-moving turn-p${mySeat}` : ''}`,
-    viewBox: `0 0 ${BOARD_SIZE} ${BOARD_SIZE}`,
-    role: 'group',
-    'aria-label': 'Ludo 2-player board',
-  });
-
-  drawTrackBoard(svg, state, ctx);
-
-  // Destination preview layer (above board, below tokens)
-  previewLayer = svgEl('g', { class: 'ld-preview-layer' }, svg);
+  boardSvg.setAttribute('class', `ld-svg${canMove ? ` is-moving turn-p${mySeat}` : ''}`);
 
   // Group all tokens by rendered location key for clean stacking
   const groups = new Map();
@@ -617,108 +742,86 @@ function renderBoard(state, ctx) {
     }
   }
 
-  // Render non-movable tokens first, then movable tokens on top for effortless taps
-  const renderOrder = [];
+  const posSig = JSON.stringify(state.tokens || []);
+  const positionsChanged = lastPositionsKey !== '' && lastPositionsKey !== posSig;
+  lastPositionsKey = posSig;
+
+  const moveEv = state.lastEvent?.type === 'move' ? state.lastEvent : null;
+  const moveFxKey = moveEv
+    ? `${moveEv.seat}:${moveEv.tokenIdx}:${moveEv.from}->${moveEv.to}:${(moveEv.captured || []).length}:${posSig}`
+    : '';
+  const isNewMoveFx = Boolean(moveFxKey && moveFxKey !== lastMoveFxKey && positionsChanged);
+  if (moveFxKey) lastMoveFxKey = moveFxKey;
+
+  const movableNodesToRaise = [];
+
   for (const list of groups.values()) {
     const offsets = getStackOffsets(list.length);
     list.forEach((item, i) => {
+      const node = tokenNodes.get(`${item.seat}:${item.idx}`);
+      if (!node) return;
+
       const off = offsets[i];
+      const cx = item.x + off.dx;
+      const cy = item.y + off.dy;
+      const isHome = item.pos === HOME_POS;
+      const scale = isHome ? 0.72 : off.scale;
       const isMovable = item.seat === mySeat && movableSet.has(item.idx);
-      const isLastMoved = state.lastEvent?.type === 'move' &&
-        state.lastEvent.seat === item.seat &&
-        state.lastEvent.tokenIdx === item.idx;
-      renderOrder.push({ ...item, off, isMovable, isLastMoved });
+      const isLastMoved = Boolean(
+        moveEv && moveEv.seat === item.seat && moveEv.tokenIdx === item.idx
+      );
+      const posMoved = node.lastPos !== null && node.lastPos !== item.pos;
+      node.lastPos = item.pos;
+
+      node.g.setAttribute(
+        'class',
+        `ld-token p${item.seat}${isMovable ? ' is-movable' : ''}${isLastMoved ? ' is-last' : ''}${isHome ? ' is-home' : ''}`
+      );
+      node.g.style.transform = `translate(${cx.toFixed(1)}px, ${cy.toFixed(1)}px) scale(${scale.toFixed(2)})`;
+
+      if (isMovable) {
+        node.g.setAttribute('role', 'button');
+        node.g.setAttribute('tabindex', '0');
+        node.g.setAttribute('data-token-idx', String(item.idx));
+        node.g.setAttribute(
+          'aria-label',
+          item.pos === -1
+            ? `Bring token ${item.idx + 1} out onto the board`
+            : `Move token ${item.idx + 1} by ${state.dice}`
+        );
+        movableNodesToRaise.push(node.g);
+      } else {
+        node.g.removeAttribute('role');
+        node.g.removeAttribute('tabindex');
+        node.g.removeAttribute('data-token-idx');
+        node.g.removeAttribute('aria-label');
+      }
+
+      node.halo.classList.toggle('is-hidden', !isMovable);
+      node.lastRing.classList.toggle('is-hidden', !(isLastMoved && !isMovable));
+
+      if (posMoved) {
+        node.inner.classList.remove('is-hopping', 'is-home-pop');
+        void node.inner.getBoundingClientRect();
+        node.inner.classList.add(isHome ? 'is-home-pop' : 'is-hopping');
+      }
+
+      if (isNewMoveFx && isLastMoved) {
+        if (moveEv.captured?.length) {
+          spawnBoardBurst(item.x, item.y, 'capture', item.seat);
+        } else if (moveEv.reachedHome) {
+          spawnBoardBurst(item.x, item.y, 'home', item.seat);
+        }
+      }
     });
   }
-  renderOrder.sort((a, b) => Number(a.isMovable) - Number(b.isMovable));
 
-  const tokensGroup = svgEl('g', { class: 'ld-tokens' }, svg);
-  for (const t of renderOrder) {
-    const cx = t.x + t.off.dx;
-    const cy = t.y + t.off.dy;
-    const isHome = t.pos === HOME_POS;
-    const scale = isHome ? 0.72 : t.off.scale;
-    const r = 13.5;
-
-    const attrs = {
-      class: `ld-token p${t.seat}${t.isMovable ? ' is-movable' : ''}${t.isLastMoved ? ' is-last' : ''}${isHome ? ' is-home' : ''}`,
-      transform: `translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) scale(${scale.toFixed(2)})`,
-    };
-    if (t.isMovable) {
-      attrs.role = 'button';
-      attrs.tabindex = '0';
-      attrs['data-token-idx'] = String(t.idx);
-      attrs['aria-label'] = t.pos === -1
-        ? `Bring token ${t.idx + 1} out onto the board`
-        : `Move token ${t.idx + 1} by ${state.dice}`;
+  // Keep movable tokens on top for effortless tapping (only raise when not actively moving)
+  if (!positionsChanged && movableNodesToRaise.length) {
+    for (const g of movableNodesToRaise) {
+      tokensLayer.appendChild(g);
     }
-
-    const g = svgEl('g', attrs, tokensGroup);
-
-    if (t.isMovable) {
-      svgEl('circle', {
-        class: `ld-token-halo p${t.seat}`,
-        cx: 0,
-        cy: 0,
-        r: r + 5,
-      }, g);
-    }
-
-    if (t.isLastMoved && !t.isMovable) {
-      svgEl('circle', {
-        class: `ld-token-last-ring p${t.seat}`,
-        cx: 0,
-        cy: 0,
-        r: r + 3.5,
-      }, g);
-    }
-
-    // Soft ground shadow
-    svgEl('ellipse', {
-      class: 'ld-token-shadow',
-      cx: 0,
-      cy: 3.5,
-      rx: r - 0.5,
-      ry: r - 2,
-    }, g);
-
-    // Token outer body
-    svgEl('circle', {
-      class: `ld-token-body p${t.seat}`,
-      cx: 0,
-      cy: 0,
-      r,
-    }, g);
-
-    // Inner crisp collar
-    svgEl('circle', {
-      class: 'ld-token-collar',
-      cx: 0,
-      cy: -0.5,
-      r: r - 4.2,
-    }, g);
-
-    // Center glossy bead
-    svgEl('circle', {
-      class: `ld-token-core p${t.seat}`,
-      cx: 0,
-      cy: -0.5,
-      r: r - 6.8,
-    }, g);
-
-    // Specular shine
-    svgEl('ellipse', {
-      class: 'ld-token-shine',
-      cx: -3.5,
-      cy: -4.2,
-      rx: 3.2,
-      ry: 1.9,
-      transform: 'rotate(-28 -3.5 -4.2)',
-    }, g);
   }
-
-  boardHost.innerHTML = '';
-  boardHost.appendChild(svg);
 }
 
 function renderDock(state, ctx) {
@@ -977,7 +1080,15 @@ export default {
     bannerEl = null;
     boardHost = null;
     dockEl = null;
+    boardSvg = null;
     previewLayer = null;
+    fxLayer = null;
+    tokensLayer = null;
+    tokenNodes.clear();
+    builtBoardSig = '';
+    lastBannerKey = '';
+    lastMoveFxKey = '';
+    lastPositionsKey = '';
     currentState = null;
     currentCtx = null;
     sending = false;

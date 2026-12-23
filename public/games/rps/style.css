@@ -485,6 +485,41 @@
   color: #FFFFFF;
 }
 
+.rps-locked-tag.is-hidden,
+.rps-history.is-hidden {
+  display: none;
+}
+
+.rps-choice.is-lock-bounce {
+  animation: rpsLockBounce 0.3s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+@keyframes rpsLockBounce {
+  0% { transform: scale(0.92); }
+  55% { transform: translateY(-6px) scale(1.06); }
+  100% { transform: translateY(-4px) scale(1); }
+}
+
+.rps-score-num.is-score-pop {
+  animation: rpsScorePop 0.32s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+@keyframes rpsScorePop {
+  0% { transform: scale(0.84); }
+  55% { transform: scale(1.26); }
+  100% { transform: scale(1); }
+}
+
+.rps-dot.is-dot-pop {
+  animation: rpsDotPop 0.34s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+@keyframes rpsDotPop {
+  0% { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.2); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
 .rps-choice-emoji {
   font-size: clamp(2.6rem, 6.2vw, 3.6rem);
   line-height: 1;
@@ -606,7 +641,10 @@
   .rps-clash.animate-in .rps-vs-badge,
   .rps-status.is-waiting .rps-status-dot,
   .rps-status.is-urgent,
-  .rps-status.is-urgent .rps-status-dot {
+  .rps-status.is-urgent .rps-status-dot,
+  .rps-choice.is-lock-bounce,
+  .rps-score-num.is-score-pop,
+  .rps-dot.is-dot-pop {
     animation: none !important;
   }
 }

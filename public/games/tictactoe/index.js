@@ -86,6 +86,10 @@ let lastAnimatedMoveKey = null;
 let lastAnimatedSubWinKey = null;
 let lastAnimatedWinLineKey = null;
 
+// Persistent DOM references
+let builtMode = null;
+let dom = null;
+
 function getPlayer(players, seat) {
   if (Array.isArray(players)) {
     return players.find((p) => p && p.seat === seat) || players[seat] || { seat, name: `Player ${seat + 1}`, avatar: seat === 0 ? '🦊' : '🐰' };
@@ -99,7 +103,155 @@ function moveKey(state) {
   return state.mode === 'ultimate' ? `u:${lm.board}:${lm.cell}:${lm.seat}` : `c:${lm.cell}:${lm.seat}`;
 }
 
-function renderStatusBar(state, ctx) {
+function buildShell(mode) {
+  builtMode = mode;
+  const isUltimate = mode === 'ultimate';
+
+  rootEl.innerHTML = `
+    <div class="ttt-shell ${isUltimate ? 'mode-ultimate' : 'mode-classic'}">
+      <div class="ttt-hud">
+        <div class="ttt-legend">
+          <div class="ttt-pill p0" data-role="pill-0">
+            <span class="ttt-pill-mark" data-role="mark-0">X</span>
+            <span class="ttt-pill-avatar" data-role="avatar-0"></span>
+            <span class="ttt-pill-name" data-role="name-0"></span>
+            ${isUltimate ? '<span class="ttt-pill-count" data-role="count-0">0</span>' : ''}
+          </div>
+          <span class="ttt-mode-chip">${isUltimate ? 'Ultimate 9×9' : 'Classic 3×3'}</span>
+          <div class="ttt-pill p1" data-role="pill-1">
+            ${isUltimate ? '<span class="ttt-pill-count" data-role="count-1">0</span>' : ''}
+            <span class="ttt-pill-name" data-role="name-1"></span>
+            <span class="ttt-pill-avatar" data-role="avatar-1"></span>
+            <span class="ttt-pill-mark" data-role="mark-1">O</span>
+          </div>
+        </div>
+        <div class="ttt-status-banner" data-role="status" role="status" aria-live="polite"></div>
+      </div>
+      <div class="ttt-board-wrap ${isUltimate ? 'is-ultimate' : 'is-classic'}">
+        <div class="${isUltimate ? 'ttt-ultimate-board' : 'ttt-classic-board'}" data-role="board"></div>
+        ${isUltimate ? '<div class="ttt-ult-hint" data-role="ult-hint"></div>' : ''}
+      </div>
+    </div>
+  `;
+
+  const boardEl = rootEl.querySelector('[data-role="board"]');
+  const winHost = document.createElement('div');
+  winHost.className = 'ttt-win-host';
+
+  if (!isUltimate) {
+    const cells = [];
+    for (let idx = 0; idx < 9; idx += 1) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ttt-cell';
+      btn.dataset.cell = String(idx);
+
+      const markSlot = document.createElement('span');
+      markSlot.className = 'ttt-mark-slot';
+      const ghost = document.createElement('span');
+      ghost.className = 'ttt-ghost';
+      ghost.setAttribute('aria-hidden', 'true');
+      const lastDot = document.createElement('span');
+      lastDot.className = 'ttt-last-dot is-hidden';
+      lastDot.setAttribute('aria-hidden', 'true');
+
+      btn.appendChild(markSlot);
+      btn.appendChild(ghost);
+      btn.appendChild(lastDot);
+      boardEl.appendChild(btn);
+      cells.push({ btn, markSlot, ghost, lastDot, renderedKey: null });
+    }
+    boardEl.appendChild(winHost);
+
+    dom = {
+      isUltimate: false,
+      pill0: rootEl.querySelector('[data-role="pill-0"]'),
+      pill1: rootEl.querySelector('[data-role="pill-1"]'),
+      mark0: rootEl.querySelector('[data-role="mark-0"]'),
+      mark1: rootEl.querySelector('[data-role="mark-1"]'),
+      avatar0: rootEl.querySelector('[data-role="avatar-0"]'),
+      avatar1: rootEl.querySelector('[data-role="avatar-1"]'),
+      name0: rootEl.querySelector('[data-role="name-0"]'),
+      name1: rootEl.querySelector('[data-role="name-1"]'),
+      status: rootEl.querySelector('[data-role="status"]'),
+      boardEl,
+      cells,
+      winHost,
+      renderedWinKey: null,
+    };
+  } else {
+    const subBoards = [];
+    for (let bIdx = 0; bIdx < 9; bIdx += 1) {
+      const subEl = document.createElement('div');
+      subEl.className = 'ttt-subboard';
+      subEl.dataset.subboard = String(bIdx);
+
+      const idxLabel = document.createElement('span');
+      idxLabel.className = 'ttt-sub-index';
+      idxLabel.setAttribute('aria-hidden', 'true');
+      idxLabel.textContent = String(bIdx + 1);
+
+      const miniGrid = document.createElement('div');
+      miniGrid.className = 'ttt-mini-grid';
+
+      const miniCells = [];
+      for (let cIdx = 0; cIdx < 9; cIdx += 1) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ttt-mini-cell';
+        btn.dataset.board = String(bIdx);
+        btn.dataset.cell = String(cIdx);
+
+        const markSlot = document.createElement('span');
+        markSlot.className = 'ttt-mark-slot';
+        const ghost = document.createElement('span');
+        ghost.className = 'ttt-mini-ghost';
+        ghost.setAttribute('aria-hidden', 'true');
+        const lastDot = document.createElement('span');
+        lastDot.className = 'ttt-last-dot is-mini is-hidden';
+        lastDot.setAttribute('aria-hidden', 'true');
+
+        btn.appendChild(markSlot);
+        btn.appendChild(ghost);
+        btn.appendChild(lastDot);
+        miniGrid.appendChild(btn);
+        miniCells.push({ btn, markSlot, ghost, lastDot, renderedKey: null });
+      }
+
+      const overlayHost = document.createElement('div');
+      overlayHost.className = 'ttt-overlay-host';
+
+      subEl.appendChild(idxLabel);
+      subEl.appendChild(miniGrid);
+      subEl.appendChild(overlayHost);
+      boardEl.appendChild(subEl);
+      subBoards.push({ subEl, miniCells, overlayHost, renderedOutcome: null });
+    }
+    boardEl.appendChild(winHost);
+
+    dom = {
+      isUltimate: true,
+      pill0: rootEl.querySelector('[data-role="pill-0"]'),
+      pill1: rootEl.querySelector('[data-role="pill-1"]'),
+      mark0: rootEl.querySelector('[data-role="mark-0"]'),
+      mark1: rootEl.querySelector('[data-role="mark-1"]'),
+      avatar0: rootEl.querySelector('[data-role="avatar-0"]'),
+      avatar1: rootEl.querySelector('[data-role="avatar-1"]'),
+      name0: rootEl.querySelector('[data-role="name-0"]'),
+      name1: rootEl.querySelector('[data-role="name-1"]'),
+      count0: rootEl.querySelector('[data-role="count-0"]'),
+      count1: rootEl.querySelector('[data-role="count-1"]'),
+      status: rootEl.querySelector('[data-role="status"]'),
+      ultHint: rootEl.querySelector('[data-role="ult-hint"]'),
+      boardEl,
+      subBoards,
+      winHost,
+      renderedWinKey: null,
+    };
+  }
+}
+
+function patchHud(state, ctx) {
   const mySeat = ctx?.mySeat ?? 0;
   const players = ctx?.players || [];
   const p0 = getPlayer(players, 0);
@@ -110,6 +262,21 @@ function renderStatusBar(state, ctx) {
   const isMyTurn = state.status === 'playing' && state.turnSeat === mySeat;
   const turnPlayer = state.turnSeat === 0 || state.turnSeat === 1 ? getPlayer(players, state.turnSeat) : null;
   const isUltimate = state.mode === 'ultimate';
+
+  dom.pill0.classList.toggle('is-active', state.status === 'playing' && state.turnSeat === 0);
+  dom.pill1.classList.toggle('is-active', state.status === 'playing' && state.turnSeat === 1);
+  dom.mark0.textContent = m0;
+  dom.mark1.textContent = m1;
+  dom.avatar0.textContent = p0.avatar;
+  dom.avatar1.textContent = p1.avatar;
+  dom.name0.innerHTML = `${escapeHtml(p0.name)}${mySeat === 0 ? ' <em>you</em>' : ''}`;
+  dom.name1.innerHTML = `${escapeHtml(p1.name)}${mySeat === 1 ? ' <em>you</em>' : ''}`;
+
+  if (isUltimate) {
+    const macroWins = countMacroWins(state.macroBoard);
+    dom.count0.textContent = String(macroWins[0]);
+    dom.count1.textContent = String(macroWins[1]);
+  }
 
   let statusText = '';
   let statusCls = 'ttt-status-banner';
@@ -124,7 +291,7 @@ function renderStatusBar(state, ctx) {
     } else {
       const winner = getPlayer(players, state.winnerSeat);
       const winMark = markForSeat(state.winnerSeat, state.starterSeat);
-      statusText = `${escapeHtml(winner.name)} won with ${winMark}!`;
+      statusText = `${winner.name} won with ${winMark}!`;
       statusCls += ' is-lose';
     }
   } else if (isUltimate) {
@@ -138,101 +305,75 @@ function renderStatusBar(state, ctx) {
     } else {
       const oppMark = markForSeat(state.turnSeat, state.starterSeat);
       statusText = isFree
-        ? `${escapeHtml(turnPlayer?.name || 'Partner')} (${oppMark}) has free choice`
-        : `${escapeHtml(turnPlayer?.name || 'Partner')} (${oppMark}) plays in board #${state.activeSubBoard + 1}`;
+        ? `${turnPlayer?.name || 'Partner'} (${oppMark}) has free choice`
+        : `${turnPlayer?.name || 'Partner'} (${oppMark}) plays in board #${state.activeSubBoard + 1}`;
     }
   } else if (isMyTurn) {
     statusText = `Your turn — place your ${myMark}`;
     statusCls += ' is-mine';
   } else {
     const oppMark = markForSeat(state.turnSeat, state.starterSeat);
-    statusText = `Waiting for ${escapeHtml(turnPlayer?.name || 'Partner')} (${oppMark})…`;
+    statusText = `Waiting for ${turnPlayer?.name || 'Partner'} (${oppMark})…`;
   }
 
-  const macroWins = isUltimate ? countMacroWins(state.macroBoard) : null;
-
-  return `
-    <div class="ttt-hud">
-      <div class="ttt-legend">
-        <div class="ttt-pill p0 ${state.status === 'playing' && state.turnSeat === 0 ? 'is-active' : ''}">
-          <span class="ttt-pill-mark">${m0}</span>
-          <span class="ttt-pill-avatar">${escapeHtml(p0.avatar)}</span>
-          <span class="ttt-pill-name">${escapeHtml(p0.name)}${mySeat === 0 ? ' <em>you</em>' : ''}</span>
-          ${macroWins ? `<span class="ttt-pill-count">${macroWins[0]}</span>` : ''}
-        </div>
-        <span class="ttt-mode-chip">${isUltimate ? 'Ultimate 9×9' : 'Classic 3×3'}</span>
-        <div class="ttt-pill p1 ${state.status === 'playing' && state.turnSeat === 1 ? 'is-active' : ''}">
-          ${macroWins ? `<span class="ttt-pill-count">${macroWins[1]}</span>` : ''}
-          <span class="ttt-pill-name">${escapeHtml(p1.name)}${mySeat === 1 ? ' <em>you</em>' : ''}</span>
-          <span class="ttt-pill-avatar">${escapeHtml(p1.avatar)}</span>
-          <span class="ttt-pill-mark">${m1}</span>
-        </div>
-      </div>
-      <div class="${statusCls}" role="status" aria-live="polite">${statusText}</div>
-    </div>
-  `;
+  dom.status.className = statusCls;
+  dom.status.textContent = statusText;
 }
 
-function renderClassicBoard(state, ctx, animateLastMove, animateWinLine) {
+function patchClassicBoard(state, ctx, animateLastMove, animateWinLine, winLineKey) {
   const mySeat = ctx?.mySeat ?? 0;
   const myMark = markForSeat(mySeat, state.starterSeat);
   const canInteract = state.status === 'playing' && state.turnSeat === mySeat;
   const winSet = new Set(state.winLine || []);
   const lm = state.lastMove;
 
-  const cellsHtml = state.board
-    .map((owner, idx) => {
-      const isOccupied = owner === 0 || owner === 1;
-      const isLast = lm && lm.cell === idx;
-      const isWinCell = winSet.has(idx);
-      const seatCls = owner === 0 ? 'p0' : owner === 1 ? 'p1' : '';
-      const cls = [
-        'ttt-cell',
-        seatCls,
-        isOccupied ? 'is-filled' : '',
-        isLast ? 'is-last' : '',
-        isWinCell ? 'is-win' : '',
-        canInteract && !isOccupied ? 'is-playable' : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-      const markHtml = isOccupied
-        ? createMarkSvg(markForSeat(owner, state.starterSeat), {
-            animate: Boolean(animateLastMove && isLast),
-          })
-        : canInteract
-          ? `<span class="ttt-ghost" aria-hidden="true">${myMark}</span>`
-          : '';
-      return `
-        <button
-          type="button"
-          class="${cls}"
-          data-cell="${idx}"
-          aria-label="Square ${idx + 1}${isOccupied ? `, ${markForSeat(owner, state.starterSeat)}` : ''}"
-          ${!canInteract || isOccupied ? 'disabled' : ''}
-        >
-          ${markHtml}
-          ${isLast ? '<span class="ttt-last-dot" aria-hidden="true"></span>' : ''}
-        </button>
-      `;
-    })
-    .join('');
+  dom.boardEl.classList.toggle('is-my-turn', canInteract);
+  dom.boardEl.dataset.mySeat = String(mySeat);
 
-  const winOverlay = state.winLine
-    ? createWinLineSvg(state.winLine, state.winnerSeat, { animate: animateWinLine, macro: false })
-    : '';
+  for (let idx = 0; idx < 9; idx += 1) {
+    const cell = dom.cells[idx];
+    const owner = state.board[idx];
+    const isOccupied = owner === 0 || owner === 1;
+    const isLast = Boolean(lm && lm.cell === idx);
+    const isWinCell = winSet.has(idx);
+    const seatCls = owner === 0 ? 'p0' : owner === 1 ? 'p1' : '';
 
-  return `
-    <div class="ttt-board-wrap is-classic">
-      <div class="ttt-classic-board ${canInteract ? 'is-my-turn' : ''}" data-my-seat="${mySeat}">
-        ${cellsHtml}
-        ${winOverlay}
-      </div>
-    </div>
-  `;
+    cell.btn.className = [
+      'ttt-cell',
+      seatCls,
+      isOccupied ? 'is-filled' : '',
+      isLast ? 'is-last' : '',
+      isWinCell ? 'is-win' : '',
+      canInteract && !isOccupied ? 'is-playable' : '',
+    ].filter(Boolean).join(' ');
+
+    cell.btn.disabled = !canInteract || isOccupied;
+    cell.btn.setAttribute(
+      'aria-label',
+      `Square ${idx + 1}${isOccupied ? `, ${markForSeat(owner, state.starterSeat)}` : ''}`
+    );
+
+    const mark = isOccupied ? markForSeat(owner, state.starterSeat) : null;
+    const nextKey = isOccupied ? `${owner}:${mark}` : null;
+    if (cell.renderedKey !== nextKey) {
+      cell.renderedKey = nextKey;
+      cell.markSlot.innerHTML = isOccupied
+        ? createMarkSvg(mark, { animate: Boolean(animateLastMove && isLast) })
+        : '';
+    }
+    cell.ghost.textContent = !isOccupied && canInteract ? myMark : '';
+    cell.lastDot.classList.toggle('is-hidden', !isLast);
+  }
+
+  if (dom.renderedWinKey !== winLineKey) {
+    dom.renderedWinKey = winLineKey;
+    dom.winHost.innerHTML = state.winLine
+      ? createWinLineSvg(state.winLine, state.winnerSeat, { animate: animateWinLine, macro: false })
+      : '';
+  }
 }
 
-function renderUltimateBoard(state, ctx, animateLastMove, animateSubWinBoard, animateMacroWin) {
+function patchUltimateBoard(state, ctx, animateLastMove, animateSubWinBoard, animateMacroWin, winLineKey) {
   const mySeat = ctx?.mySeat ?? 0;
   const myMark = markForSeat(mySeat, state.starterSeat);
   const isMyTurn = state.status === 'playing' && state.turnSeat === mySeat;
@@ -247,122 +388,112 @@ function renderUltimateBoard(state, ctx, animateLastMove, animateSubWinBoard, an
   const lm = state.lastMove;
   const subWinLines = Array.isArray(state.subWinLines) ? state.subWinLines : [];
 
-  const subBoardsHtml = state.boards
-    .map((cells, bIdx) => {
-      const outcome = state.macroBoard[bIdx];
-      const isResolved = outcome !== null;
-      const isOpen = !isResolved;
-      const isTargeted = state.status === 'playing' && isOpen && (forcedBoard === bIdx || isFreeChoice);
-      const isMacroWin = macroWinSet.has(bIdx);
-      const outcomeCls = outcome === 0 ? 'won-p0' : outcome === 1 ? 'won-p1' : outcome === 'tie' ? 'won-tie' : '';
-      const subCls = [
-        'ttt-subboard',
-        outcomeCls,
-        isTargeted ? 'is-active-target' : '',
-        isTargeted && isMyTurn ? 'is-my-target' : '',
-        isTargeted && isFreeChoice ? 'is-free-target' : '',
-        state.status === 'playing' && isOpen && !isTargeted ? 'is-muted' : '',
-        isMacroWin ? 'is-macro-win' : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
+  dom.boardEl.classList.toggle('is-my-turn', isMyTurn);
+  dom.boardEl.dataset.mySeat = String(mySeat);
 
-      const subLine = subWinLines[bIdx];
-      const subWinSet = new Set(subLine || []);
+  for (let bIdx = 0; bIdx < 9; bIdx += 1) {
+    const sb = dom.subBoards[bIdx];
+    const cells = state.boards[bIdx] || [];
+    const outcome = state.macroBoard[bIdx];
+    const isResolved = outcome !== null;
+    const isOpen = !isResolved;
+    const isTargeted = state.status === 'playing' && isOpen && (forcedBoard === bIdx || isFreeChoice);
+    const isMacroWin = macroWinSet.has(bIdx);
+    const outcomeCls = outcome === 0 ? 'won-p0' : outcome === 1 ? 'won-p1' : outcome === 'tie' ? 'won-tie' : '';
 
-      const cellsHtml = cells
-        .map((owner, cIdx) => {
-          const isOccupied = owner === 0 || owner === 1;
-          const isLast = lm && lm.board === bIdx && lm.cell === cIdx;
-          const canPlay = isMyTurn && isTargeted && !isOccupied;
-          const seatCls = owner === 0 ? 'p0' : owner === 1 ? 'p1' : '';
-          const cCls = [
-            'ttt-mini-cell',
-            seatCls,
-            isOccupied ? 'is-filled' : '',
-            isLast ? 'is-last' : '',
-            subWinSet.has(cIdx) ? 'is-sub-win' : '',
-            canPlay ? 'is-playable' : '',
-          ]
-            .filter(Boolean)
-            .join(' ');
-          const markHtml = isOccupied
-            ? createMarkSvg(markForSeat(owner, state.starterSeat), {
-                animate: Boolean(animateLastMove && isLast),
-              })
-            : canPlay
-              ? `<span class="ttt-mini-ghost" aria-hidden="true">${myMark}</span>`
-              : '';
-          return `
-            <button
-              type="button"
-              class="${cCls}"
-              data-board="${bIdx}"
-              data-cell="${cIdx}"
-              aria-label="Board ${bIdx + 1}, square ${cIdx + 1}${isOccupied ? `, ${markForSeat(owner, state.starterSeat)}` : ''}"
-              ${canPlay ? '' : 'disabled'}
-            >
-              ${markHtml}
-              ${isLast ? '<span class="ttt-last-dot is-mini" aria-hidden="true"></span>' : ''}
-            </button>
-          `;
-        })
-        .join('');
+    sb.subEl.className = [
+      'ttt-subboard',
+      outcomeCls,
+      isTargeted ? 'is-active-target' : '',
+      isTargeted && isMyTurn ? 'is-my-target' : '',
+      isTargeted && isFreeChoice ? 'is-free-target' : '',
+      state.status === 'playing' && isOpen && !isTargeted ? 'is-muted' : '',
+      isMacroWin ? 'is-macro-win' : '',
+    ].filter(Boolean).join(' ');
 
-      let overlayHtml = '';
+    const subWinSet = new Set(subWinLines[bIdx] || []);
+
+    for (let cIdx = 0; cIdx < 9; cIdx += 1) {
+      const cell = sb.miniCells[cIdx];
+      const owner = cells[cIdx];
+      const isOccupied = owner === 0 || owner === 1;
+      const isLast = Boolean(lm && lm.board === bIdx && lm.cell === cIdx);
+      const canPlay = isMyTurn && isTargeted && !isOccupied;
+      const seatCls = owner === 0 ? 'p0' : owner === 1 ? 'p1' : '';
+
+      cell.btn.className = [
+        'ttt-mini-cell',
+        seatCls,
+        isOccupied ? 'is-filled' : '',
+        isLast ? 'is-last' : '',
+        subWinSet.has(cIdx) ? 'is-sub-win' : '',
+        canPlay ? 'is-playable' : '',
+      ].filter(Boolean).join(' ');
+
+      cell.btn.disabled = !canPlay;
+      cell.btn.setAttribute(
+        'aria-label',
+        `Board ${bIdx + 1}, square ${cIdx + 1}${isOccupied ? `, ${markForSeat(owner, state.starterSeat)}` : ''}`
+      );
+
+      const mark = isOccupied ? markForSeat(owner, state.starterSeat) : null;
+      const nextKey = isOccupied ? `${owner}:${mark}` : null;
+      if (cell.renderedKey !== nextKey) {
+        cell.renderedKey = nextKey;
+        cell.markSlot.innerHTML = isOccupied
+          ? createMarkSvg(mark, { animate: Boolean(animateLastMove && isLast) })
+          : '';
+      }
+      cell.ghost.textContent = !isOccupied && canPlay ? myMark : '';
+      cell.lastDot.classList.toggle('is-hidden', !isLast);
+    }
+
+    const outcomeKey = outcome === null ? null : `${outcome}:${state.starterSeat}`;
+    if (sb.renderedOutcome !== outcomeKey) {
+      sb.renderedOutcome = outcomeKey;
       if (outcome === 0 || outcome === 1) {
         const winMark = markForSeat(outcome, state.starterSeat);
         const animateOverlay = animateSubWinBoard === bIdx;
-        overlayHtml = `
+        sb.overlayHost.innerHTML = `
           <div class="ttt-sub-overlay ${outcome === 0 ? 'p0' : 'p1'} ${animateOverlay ? 'is-pop' : ''}" aria-label="Board ${bIdx + 1} won by ${winMark}">
             ${createMarkSvg(winMark, { animate: animateOverlay, className: 'ttt-overlay-mark' })}
           </div>
         `;
       } else if (outcome === 'tie') {
-        overlayHtml = `
+        sb.overlayHost.innerHTML = `
           <div class="ttt-sub-overlay is-tie ${animateSubWinBoard === bIdx ? 'is-pop' : ''}" aria-label="Board ${bIdx + 1} tied">
             <span class="ttt-tie-badge">—</span>
           </div>
         `;
+      } else {
+        sb.overlayHost.innerHTML = '';
       }
+    }
+  }
 
-      return `
-        <div class="${subCls}" data-subboard="${bIdx}">
-          <span class="ttt-sub-index" aria-hidden="true">${bIdx + 1}</span>
-          <div class="ttt-mini-grid">
-            ${cellsHtml}
-          </div>
-          ${overlayHtml}
-        </div>
-      `;
-    })
-    .join('');
+  if (dom.renderedWinKey !== winLineKey) {
+    dom.renderedWinKey = winLineKey;
+    dom.winHost.innerHTML = state.macroWinLine
+      ? createWinLineSvg(state.macroWinLine, state.winnerSeat, { animate: animateMacroWin, macro: true })
+      : '';
+  }
 
-  const macroOverlay = state.macroWinLine
-    ? createWinLineSvg(state.macroWinLine, state.winnerSeat, { animate: animateMacroWin, macro: true })
-    : '';
-
-  return `
-    <div class="ttt-board-wrap is-ultimate">
-      <div class="ttt-ultimate-board ${isMyTurn ? 'is-my-turn' : ''}" data-my-seat="${mySeat}">
-        ${subBoardsHtml}
-        ${macroOverlay}
-      </div>
-      <div class="ttt-ult-hint">
-        ${isFreeChoice && state.status === 'playing'
-          ? 'Open choice: pick any glowing sub-board'
-          : state.status === 'playing'
-            ? 'Your cell sends your partner to that matching board'
-            : 'Win 3 boards in a row to claim the match'}
-      </div>
-    </div>
-  `;
+  dom.ultHint.textContent = isFreeChoice && state.status === 'playing'
+    ? 'Open choice: pick any glowing sub-board'
+    : state.status === 'playing'
+      ? 'Your cell sends your partner to that matching board'
+      : 'Win 3 boards in a row to claim the match';
 }
 
 function render(state, event, ctx, { isInitialMount = false } = {}) {
   if (!rootEl || !state) return;
   currentState = state;
   currentCtx = ctx;
+
+  const mode = state.mode === 'ultimate' ? 'ultimate' : 'classic';
+  if (!dom || builtMode !== mode) {
+    buildShell(mode);
+  }
 
   const isMoveEvent = !isInitialMount && event && event.type === 'move';
   const curMoveKey = moveKey(state);
@@ -371,32 +502,27 @@ function render(state, event, ctx, { isInitialMount = false } = {}) {
   else lastAnimatedMoveKey = null;
 
   let animateSubWinBoard = null;
-  if (isMoveEvent && state.mode === 'ultimate' && (event.subBoardWon || event.subBoardTied)) {
+  if (isMoveEvent && mode === 'ultimate' && (event.subBoardWon || event.subBoardTied)) {
     const key = `${event.board}:${state.macroBoard[event.board]}`;
     if (key !== lastAnimatedSubWinKey) {
       animateSubWinBoard = event.board;
       lastAnimatedSubWinKey = key;
     }
-  } else if (isInitialMount && state.mode === 'ultimate') {
+  } else if (isInitialMount && mode === 'ultimate') {
     lastAnimatedSubWinKey = null;
   }
 
-  const winLineArr = state.mode === 'ultimate' ? state.macroWinLine : state.winLine;
-  const winLineKey = winLineArr ? `${state.mode}:${winLineArr.join(',')}:${state.winnerSeat}` : null;
+  const winLineArr = mode === 'ultimate' ? state.macroWinLine : state.winLine;
+  const winLineKey = winLineArr ? `${mode}:${winLineArr.join(',')}:${state.winnerSeat}` : null;
   const animateWinLine = Boolean(isMoveEvent && winLineKey && winLineKey !== lastAnimatedWinLineKey);
   lastAnimatedWinLineKey = winLineKey;
 
-  const boardHtml =
-    state.mode === 'ultimate'
-      ? renderUltimateBoard(state, ctx, animateLastMove, animateSubWinBoard, animateWinLine)
-      : renderClassicBoard(state, ctx, animateLastMove, animateWinLine);
-
-  rootEl.innerHTML = `
-    <div class="ttt-shell ${state.mode === 'ultimate' ? 'mode-ultimate' : 'mode-classic'}">
-      ${renderStatusBar(state, ctx)}
-      ${boardHtml}
-    </div>
-  `;
+  patchHud(state, ctx);
+  if (mode === 'ultimate') {
+    patchUltimateBoard(state, ctx, animateLastMove, animateSubWinBoard, animateWinLine, winLineKey);
+  } else {
+    patchClassicBoard(state, ctx, animateLastMove, animateWinLine, winLineKey);
+  }
 
   // Play tactile feedback for live events (not on initial reconnect mount)
   if (isMoveEvent && ctx) {
@@ -473,6 +599,8 @@ export default {
       rootEl.removeEventListener('click', onClick);
     }
     rootEl = null;
+    builtMode = null;
+    dom = null;
     currentCtx = null;
     currentState = null;
     pendingClickLock = false;

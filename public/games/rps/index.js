@@ -46,6 +46,12 @@ let lastRevealedRound = 0;
 let celebratedMatch = false;
 let isSending = false;
 
+// Persistent DOM refs
+let builtSig = '';
+let dom = null;
+let renderedClashRound = -1;
+let renderedHistoryCount = 0;
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -158,12 +164,210 @@ function renderClashBanner(state, mySeat, players, animateClash) {
   `;
 }
 
-function renderHistoryDots(state, mySeat, players) {
-  const history = state.history || [];
-  if (!history.length) return '';
+function buildShell(st) {
+  const sig = `${st.variant}:${st.targetWins}:${st.bestOf}`;
+  builtSig = sig;
+  renderedClashRound = -1;
+  renderedHistoryCount = 0;
 
-  const dots = history
-    .map((h) => {
+  const choices = getChoiceList(st.variant);
+  const showVariantBadge = st.variant === 'rpsls' ? 'Lizard · Spock' : 'Classic';
+
+  mountedEl.innerHTML = `
+    <div class="rps-root variant-${st.variant}">
+      <div class="rps-topbar">
+        <div class="rps-match-player p0">
+          <div class="rps-player-head">
+            <span class="rps-avatar" data-role="p0-avatar"></span>
+            <span class="rps-name" data-role="p0-name"></span>
+            <strong class="rps-score-num" data-role="p0-score">0</strong>
+          </div>
+          <div class="rps-pips" data-role="p0-pips">
+            ${renderPips(0, st.targetWins, 'p0')}
+          </div>
+        </div>
+
+        <div class="rps-center-meta">
+          <span class="rps-round-chip" data-role="round-chip">R1</span>
+          <span class="rps-mode-chip">${showVariantBadge} · Bo${st.bestOf}</span>
+        </div>
+
+        <div class="rps-match-player p1">
+          <div class="rps-player-head">
+            <strong class="rps-score-num" data-role="p1-score">0</strong>
+            <span class="rps-name" data-role="p1-name"></span>
+            <span class="rps-avatar" data-role="p1-avatar"></span>
+          </div>
+          <div class="rps-pips right" data-role="p1-pips">
+            ${renderPips(0, st.targetWins, 'p1')}
+          </div>
+        </div>
+      </div>
+
+      <div class="rps-clash-slot" data-role="clash-slot"></div>
+
+      <div class="rps-status is-open" data-role="status" role="status" aria-live="polite">
+        <span class="rps-status-dot"></span>
+        <span data-role="status-text"></span>
+      </div>
+
+      <div class="rps-choices-grid" data-role="choices" role="group" aria-label="Choose your move">
+        ${choices.map((ch) => {
+          const hint = st.variant === 'rpsls' ? ch.rpslsHint : ch.classicHint;
+          return `
+            <button
+              type="button"
+              class="rps-choice"
+              data-choice="${ch.id}"
+              aria-pressed="false"
+              title="${escapeHtml(hint)}"
+            >
+              <span class="rps-locked-tag is-hidden">Locked</span>
+              <span class="rps-choice-emoji">${ch.emoji}</span>
+              <span class="rps-choice-name">${ch.label}</span>
+              <span class="rps-choice-hint">${escapeHtml(hint)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="rps-history is-hidden" data-role="history">
+        <span class="rps-history-label">Rounds</span>
+        <div class="rps-history-dots" data-role="history-dots"></div>
+      </div>
+    </div>
+  `;
+
+  const choiceMap = new Map();
+  mountedEl.querySelectorAll('.rps-choice').forEach((btn) => {
+    const id = btn.dataset.choice;
+    const lockedTag = btn.querySelector('.rps-locked-tag');
+    btn.addEventListener('animationend', () => btn.classList.remove('is-lock-bounce'));
+    btn.addEventListener('click', async () => {
+      if (isSending || currentState?.myPick || currentState?.status !== 'playing') return;
+      if (!id) return;
+      isSending = true;
+      btn.classList.remove('is-lock-bounce');
+      void btn.offsetWidth;
+      btn.classList.add('is-lock-bounce');
+      currentCtx?.audio?.click?.();
+      currentCtx?.haptics?.(16);
+      try {
+        await currentCtx?.sendAction?.('pick', { choice: id });
+      } finally {
+        isSending = false;
+      }
+    });
+    choiceMap.set(id, { btn, lockedTag });
+  });
+
+  const p0Score = mountedEl.querySelector('[data-role="p0-score"]');
+  const p1Score = mountedEl.querySelector('[data-role="p1-score"]');
+  p0Score.addEventListener('animationend', () => p0Score.classList.remove('is-score-pop'));
+  p1Score.addEventListener('animationend', () => p1Score.classList.remove('is-score-pop'));
+
+  dom = {
+    p0Avatar: mountedEl.querySelector('[data-role="p0-avatar"]'),
+    p1Avatar: mountedEl.querySelector('[data-role="p1-avatar"]'),
+    p0Name: mountedEl.querySelector('[data-role="p0-name"]'),
+    p1Name: mountedEl.querySelector('[data-role="p1-name"]'),
+    p0Score,
+    p1Score,
+    p0PipsWrap: mountedEl.querySelector('[data-role="p0-pips"]'),
+    p1PipsWrap: mountedEl.querySelector('[data-role="p1-pips"]'),
+    p0Pips: Array.from(mountedEl.querySelectorAll('[data-role="p0-pips"] .rps-pip')),
+    p1Pips: Array.from(mountedEl.querySelectorAll('[data-role="p1-pips"] .rps-pip')),
+    roundChip: mountedEl.querySelector('[data-role="round-chip"]'),
+    clashSlot: mountedEl.querySelector('[data-role="clash-slot"]'),
+    statusEl: mountedEl.querySelector('[data-role="status"]'),
+    statusText: mountedEl.querySelector('[data-role="status-text"]'),
+    choiceMap,
+    historyEl: mountedEl.querySelector('[data-role="history"]'),
+    historyDots: mountedEl.querySelector('[data-role="history-dots"]'),
+  };
+}
+
+function render(animateClash = false) {
+  if (!mountedEl || !currentState || !currentCtx) return;
+  const st = currentState;
+  const sig = `${st.variant}:${st.targetWins}:${st.bestOf}`;
+  if (!dom || builtSig !== sig) {
+    buildShell(st);
+  }
+
+  const mySeat = currentCtx.mySeat;
+  const partnerSeat = mySeat === 0 ? 1 : 0;
+  const players = currentCtx.players || [];
+  const p0 = getPlayer(players, 0);
+  const p1 = getPlayer(players, 1);
+  const partner = getPlayer(players, partnerSeat);
+  const status = renderStatus(st, mySeat, partner);
+  const locked = Boolean(st.myPick) || st.status === 'finished';
+
+  dom.p0Avatar.textContent = p0.avatar;
+  dom.p1Avatar.textContent = p1.avatar;
+  dom.p0Name.innerHTML = `${escapeHtml(p0.name)}${mySeat === 0 ? ' <em>(you)</em>' : ''}`;
+  dom.p1Name.innerHTML = `${escapeHtml(p1.name)}${mySeat === 1 ? ' <em>(you)</em>' : ''}`;
+
+  if (dom.p0Score.textContent !== String(st.scores[0])) {
+    dom.p0Score.textContent = String(st.scores[0]);
+    if (animateClash) {
+      dom.p0Score.classList.remove('is-score-pop');
+      void dom.p0Score.offsetWidth;
+      dom.p0Score.classList.add('is-score-pop');
+    }
+  }
+  if (dom.p1Score.textContent !== String(st.scores[1])) {
+    dom.p1Score.textContent = String(st.scores[1]);
+    if (animateClash) {
+      dom.p1Score.classList.remove('is-score-pop');
+      void dom.p1Score.offsetWidth;
+      dom.p1Score.classList.add('is-score-pop');
+    }
+  }
+
+  dom.p0PipsWrap.setAttribute('aria-label', `${p0.name} wins: ${st.scores[0]} of ${st.targetWins}`);
+  dom.p1PipsWrap.setAttribute('aria-label', `${p1.name} wins: ${st.scores[1]} of ${st.targetWins}`);
+  dom.p0Pips.forEach((pip, i) => pip.classList.toggle('filled', i < st.scores[0]));
+  dom.p1Pips.forEach((pip, i) => pip.classList.toggle('filled', i < st.scores[1]));
+
+  dom.roundChip.textContent = `R${st.status === 'finished' ? st.history.length : st.round}`;
+
+  // Only re-render clash banner when the revealed round actually changes (prevents animation replay!)
+  const clashRound = st.lastRound ? st.lastRound.round : 0;
+  if (clashRound !== renderedClashRound) {
+    renderedClashRound = clashRound;
+    dom.clashSlot.innerHTML = renderClashBanner(st, mySeat, players, animateClash);
+  }
+
+  dom.statusEl.className = `rps-status ${status.cls}`;
+  dom.statusText.innerHTML = status.text;
+
+  for (const [id, { btn, lockedTag }] of dom.choiceMap.entries()) {
+    const selected = st.myPick === id;
+    btn.classList.toggle('selected', selected);
+    btn.classList.toggle('dimmed', locked && !selected);
+    btn.disabled = locked;
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    lockedTag.classList.toggle('is-hidden', !selected);
+  }
+
+  // Patch history dots incrementally
+  const history = st.history || [];
+  if (history.length === 0) {
+    dom.historyEl.classList.add('is-hidden');
+    if (renderedHistoryCount > 0) {
+      dom.historyDots.innerHTML = '';
+      renderedHistoryCount = 0;
+    }
+  } else {
+    dom.historyEl.classList.remove('is-hidden');
+    if (history.length < renderedHistoryCount) {
+      dom.historyDots.innerHTML = '';
+      renderedHistoryCount = 0;
+    }
+    for (let i = renderedHistoryCount; i < history.length; i += 1) {
+      const h = history[i];
       const c0 = CHOICES[h.picks[0]];
       const c1 = CHOICES[h.picks[1]];
       const winnerLabel = h.isDraw
@@ -173,115 +377,16 @@ function renderHistoryDots(state, mySeat, players) {
           : `${players?.[h.winnerSeat]?.name || 'Partner'} won`;
       const cls = h.isDraw ? 'is-draw' : `p${h.winnerSeat}`;
       const title = `R${h.round}: ${c0?.emoji || ''} vs ${c1?.emoji || ''} — ${h.phrase} (${winnerLabel})`;
-      return `<span class="rps-dot ${cls}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${h.isDraw ? '·' : h.winnerSeat === mySeat ? '★' : '●'}</span>`;
-    })
-    .join('');
-
-  return `
-    <div class="rps-history">
-      <span class="rps-history-label">Rounds</span>
-      <div class="rps-history-dots">${dots}</div>
-    </div>
-  `;
-}
-
-function render(animateClash = false) {
-  if (!mountedEl || !currentState || !currentCtx) return;
-  const st = currentState;
-  const mySeat = currentCtx.mySeat;
-  const partnerSeat = mySeat === 0 ? 1 : 0;
-  const players = currentCtx.players || [];
-  const p0 = getPlayer(players, 0);
-  const p1 = getPlayer(players, 1);
-  const partner = getPlayer(players, partnerSeat);
-  const status = renderStatus(st, mySeat, partner);
-  const choices = getChoiceList(st.variant);
-  const locked = Boolean(st.myPick) || st.status === 'finished';
-  const showVariantBadge = st.variant === 'rpsls' ? 'Lizard · Spock' : 'Classic';
-
-  const cardsHtml = choices
-    .map((ch) => {
-      const selected = st.myPick === ch.id;
-      const hint = st.variant === 'rpsls' ? ch.rpslsHint : ch.classicHint;
-      return `
-        <button
-          type="button"
-          class="rps-choice${selected ? ' selected' : ''}${locked && !selected ? ' dimmed' : ''}"
-          data-choice="${ch.id}"
-          ${locked ? 'disabled' : ''}
-          aria-pressed="${selected ? 'true' : 'false'}"
-          title="${escapeHtml(hint)}"
-        >
-          ${selected ? '<span class="rps-locked-tag">Locked</span>' : ''}
-          <span class="rps-choice-emoji">${ch.emoji}</span>
-          <span class="rps-choice-name">${ch.label}</span>
-          <span class="rps-choice-hint">${escapeHtml(hint)}</span>
-        </button>
-      `;
-    })
-    .join('');
-
-  mountedEl.innerHTML = `
-    <div class="rps-root variant-${st.variant}">
-      <div class="rps-topbar">
-        <div class="rps-match-player p0">
-          <div class="rps-player-head">
-            <span class="rps-avatar">${escapeHtml(p0.avatar)}</span>
-            <span class="rps-name">${escapeHtml(p0.name)}${mySeat === 0 ? ' <em>(you)</em>' : ''}</span>
-            <strong class="rps-score-num">${st.scores[0]}</strong>
-          </div>
-          <div class="rps-pips" aria-label="${escapeHtml(p0.name)} wins: ${st.scores[0]} of ${st.targetWins}">
-            ${renderPips(st.scores[0], st.targetWins, 'p0')}
-          </div>
-        </div>
-
-        <div class="rps-center-meta">
-          <span class="rps-round-chip">R${st.status === 'finished' ? st.history.length : st.round}</span>
-          <span class="rps-mode-chip">${showVariantBadge} · Bo${st.bestOf}</span>
-        </div>
-
-        <div class="rps-match-player p1">
-          <div class="rps-player-head">
-            <strong class="rps-score-num">${st.scores[1]}</strong>
-            <span class="rps-name">${escapeHtml(p1.name)}${mySeat === 1 ? ' <em>(you)</em>' : ''}</span>
-            <span class="rps-avatar">${escapeHtml(p1.avatar)}</span>
-          </div>
-          <div class="rps-pips right" aria-label="${escapeHtml(p1.name)} wins: ${st.scores[1]} of ${st.targetWins}">
-            ${renderPips(st.scores[1], st.targetWins, 'p1')}
-          </div>
-        </div>
-      </div>
-
-      ${renderClashBanner(st, mySeat, players, animateClash)}
-
-      <div class="rps-status ${status.cls}" role="status" aria-live="polite">
-        <span class="rps-status-dot"></span>
-        <span>${status.text}</span>
-      </div>
-
-      <div class="rps-choices-grid" role="group" aria-label="Choose your move">
-        ${cardsHtml}
-      </div>
-
-      ${renderHistoryDots(st, mySeat, players)}
-    </div>
-  `;
-
-  mountedEl.querySelectorAll('.rps-choice').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      if (isSending || currentState?.myPick || currentState?.status !== 'playing') return;
-      const choice = btn.dataset.choice;
-      if (!choice) return;
-      isSending = true;
-      currentCtx?.audio?.click?.();
-      currentCtx?.haptics?.(16);
-      try {
-        await currentCtx?.sendAction?.('pick', { choice });
-      } finally {
-        isSending = false;
-      }
-    });
-  });
+      const dot = document.createElement('span');
+      dot.className = `rps-dot ${cls}${animateClash && i === history.length - 1 ? ' is-dot-pop' : ''}`;
+      dot.title = title;
+      dot.setAttribute('aria-label', title);
+      dot.textContent = h.isDraw ? '·' : h.winnerSeat === mySeat ? '★' : '●';
+      dot.addEventListener('animationend', () => dot.classList.remove('is-dot-pop'));
+      dom.historyDots.appendChild(dot);
+    }
+    renderedHistoryCount = history.length;
+  }
 }
 
 function playFeedback(state, event, ctx) {
@@ -347,6 +452,10 @@ export default {
   unmount() {
     if (mountedEl) mountedEl.innerHTML = '';
     mountedEl = null;
+    builtSig = '';
+    dom = null;
+    renderedClashRound = -1;
+    renderedHistoryCount = 0;
     currentState = null;
     currentCtx = null;
     lastRevealedRound = 0;

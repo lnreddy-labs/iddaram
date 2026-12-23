@@ -379,6 +379,17 @@ function buildDOM(container) {
     discInner.appendChild(faceFront);
     disc.appendChild(discInner);
 
+    disc.addEventListener('animationend', () => {
+      disc.classList.remove('is-placing');
+    });
+    discInner.addEventListener('animationend', () => {
+      disc.classList.remove('is-flipping');
+      disc.style.removeProperty('--flip-delay');
+    });
+    btn.addEventListener('animationend', () => {
+      btn.classList.remove('is-corner-burst', 'is-place-ripple');
+    });
+
     btn.appendChild(hintDot);
     btn.appendChild(disc);
     btn.appendChild(flipBadge);
@@ -513,8 +524,22 @@ function render(state, event, ctx) {
   scoreToken1El.className = `oth-mini-disc seat-1 ${discToneClass(1, blackSeat)}`;
   scoreName0El.textContent = getPlayerLabel(ctx, 0) + (mySeat === 0 ? ' (you)' : '');
   scoreName1El.textContent = getPlayerLabel(ctx, 1) + (mySeat === 1 ? ' (you)' : '');
-  scoreCount0El.textContent = String(counts[0]);
-  scoreCount1El.textContent = String(counts[1]);
+  if (scoreCount0El.textContent !== String(counts[0])) {
+    scoreCount0El.textContent = String(counts[0]);
+    if (boardChanged) {
+      scoreCount0El.classList.remove('is-score-pop');
+      void scoreCount0El.offsetWidth;
+      scoreCount0El.classList.add('is-score-pop');
+    }
+  }
+  if (scoreCount1El.textContent !== String(counts[1])) {
+    scoreCount1El.textContent = String(counts[1]);
+    if (boardChanged) {
+      scoreCount1El.classList.remove('is-score-pop');
+      void scoreCount1El.offsetWidth;
+      scoreCount1El.classList.add('is-score-pop');
+    }
+  }
 
   tugFill0El.style.width = `${pct0}%`;
   tugFill1El.style.width = `${pct1}%`;
@@ -567,6 +592,10 @@ function render(state, event, ctx) {
       if (lastMove && lastMove.index === i && val !== null) {
         void disc.offsetWidth;
         disc.classList.add('is-placing');
+        btn.classList.remove('is-place-ripple', 'is-corner-burst');
+        void btn.offsetWidth;
+        const isCorner = i === 0 || i === 7 || i === 56 || i === 63;
+        btn.classList.add(isCorner ? 'is-corner-burst' : 'is-place-ripple');
       } else if (isFlipped) {
         const order = flipOrder.get(i) ?? 0;
         const delayMs = Math.min(order * 48, 340);
