@@ -17,13 +17,10 @@ const DEFAULT_ICE = [
 ];
 
 const RELAY_SAMPLE_RATE = 16000;
-const RELAY_CHUNK_SAMPLES = 640; // 40 ms @ 16 kHz (1280 bytes Int16)
+const RELAY_CHUNK_SAMPLES = 960; // 60 ms @ 16 kHz (1920 bytes Int16)
 const RING_TIMEOUT_MS = 45000;
 const OFFERER_RELAY_FALLBACK_MS = 7500;
 const ANSWERER_RELAY_FALLBACK_MS = 9500;
-
-// Tiny valid 44-byte silent PCM WAV to unlock HTML <audio> inside user gesture on iOS/Android
-const SILENT_WAV_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 const WORKLET_CODE = `
 class IddaramCaptureProcessor extends AudioWorkletProcessor {
@@ -31,7 +28,7 @@ class IddaramCaptureProcessor extends AudioWorkletProcessor {
     super();
     const opts = (options && options.processorOptions) || {};
     this.targetRate = opts.targetRate || 16000;
-    this.chunkSamples = opts.chunkSamples || 640;
+    this.chunkSamples = opts.chunkSamples || 960;
     this.outBuf = new Int16Array(this.chunkSamples);
     this.outIdx = 0;
     this.phase = 0;
@@ -39,21 +36,22 @@ class IddaramCaptureProcessor extends AudioWorkletProcessor {
     this.lpState = 0;
     this.sumSq = 0;
     this.sumCount = 0;
-    this.hangFrames = 0;
     this.muted = false;
     this.port.onmessage = (e) => {
       if (e.data && typeof e.data.muted === 'boolean') {
         this.muted = e.data.muted;
         if (this.muted) {
           this.outIdx = 0;
-          this.hangFrames = 0;
         }
       }
     };
   }
 
-  process(inputs) {
+  process(inputs, outputs) {
     const input = inputs[0] && inputs[0][0];
+    // Keep output silent (explicit zero fill so WebKit keeps pulling this node)
+    const out = outputs[0] && outputs[0][0];
+    if (out) out.fill(0);
     if (!input || input.length === 0) return true;
     if (this.muted) return true;
 
@@ -84,18 +82,9 @@ class IddaramCaptureProcessor extends AudioWorkletProcessor {
 
       if (this.outIdx >= this.chunkSamples) {
         const rms = Math.sqrt(this.sumSq / Math.max(1, this.sumCount));
-        // Gentle VAD with ~480 ms hang time (12 frames * 40 ms) so pauses don't clip words
-        if (rms > 0.008) {
-          this.hangFrames = 12;
-        } else if (this.hangFrames > 0) {
-          this.hangFrames -= 1;
-        }
-        if (this.hangFrames > 0) {
-          const copy = new Int16Array(this.outBuf);
-          this.port.postMessage({ pcm: copy.buffer, rms }, [copy.buffer]);
-        } else {
-          this.port.postMessage({ silence: true, rms });
-        }
+        // Always stream continuously while unmuted — never drop quiet phone mics via VAD!
+        const copy = new Int16Array(this.outBuf);
+        this.port.postMessage({ pcm: copy.buffer, rms }, [copy.buffer]);
         this.outIdx = 0;
         this.sumSq = 0;
         this.sumCount = 0;
@@ -123,8 +112,8 @@ class IddaramPlayerProcessor extends AudioWorkletProcessor {
     this.frac = 0;
     this.playing = false;
     this.lastOut = 0;
-    this.targetJitter = Math.round(this.inRate * 0.075); // 75 ms jitter cushion
-    this.maxBuffer = Math.round(this.inRate * 0.34);     // 340 ms max lag cap
+    this.targetJitter = Math.round(this.inRate * 0.08); // 80 ms jitter cushion
+    this.maxBuffer = Math.round(this.inRate * 0.36);    // 360 ms max lag cap
 
     this.port.onmessage = (e) => {
       const msg = e.data;
@@ -140,13 +129,15 @@ class IddaramPlayerProcessor extends AudioWorkletProcessor {
       }
       if (msg.sampleRate && msg.sampleRate >= 8000 && msg.sampleRate <= 48000) {
         this.inRate = msg.sampleRate;
-        this.targetJitter = Math.round(this.inRate * 0.075);
-        this.maxBuffer = Math.round(this.inRate * 0.34);
+        this.targetJitter = Math.round(this.inRate * 0.08);
+        this.maxBuffer = Math.round(this.inRate * 0.36);
       }
       if (msg.pcm) {
         const samples = new Int16Array(msg.pcm);
         for (let i = 0; i < samples.length; i += 1) {
-          this.ring[this.writePos] = samples[i] / 0x8000;
+          // Gentle 1.6x boost with soft saturation so quiet phone mics remain clearly audible
+          const boosted = (samples[i] / 0x8000) * 1.6;
+          this.ring[this.writePos] = Math.tanh(boosted);
           this.writePos = (this.writePos + 1) & this.mask;
         }
         this.buffered = Math.min(this.capacity - 1, this.buffered + samples.length);
@@ -315,7 +306,9 @@ export class VoiceChat {
     this.relayStarting = false;
     this.speakDecayTimer = null;
     this.localSpeakDecayTimer = null;
-    this.audioPrimed = false;
+    this.p2pConnectedAt = 0;
+    this.p2pInboundBytes = 0;
+    this.relayResumeCheckTimer = null;
 
     this._onVisibilityChange = () => {
       if (!document.hidden && (this.status === 'connected' || this.status === 'connecting')) {
@@ -323,6 +316,18 @@ export class VoiceChat {
       }
     };
     document.addEventListener('visibilitychange', this._onVisibilityChange);
+
+    // Any tap anywhere on the page during an active call unlocks/resumes audio on iOS/Android
+    this._onUserGesture = () => {
+      if (this.status !== 'connected' && this.status !== 'connecting') return;
+      const needsAudioEl = Boolean(this.audioEl && this.remoteStream && !this.relayActive && this.audioEl.paused);
+      const needsCtx = Boolean(this.relayCtx && this.relayCtx.state !== 'running' && this.relayCtx.state !== 'closed');
+      if (this.audioBlocked || needsAudioEl || needsCtx) {
+        this.unlockPlayback();
+      }
+    };
+    document.addEventListener('pointerdown', this._onUserGesture, { passive: true });
+    document.addEventListener('touchend', this._onUserGesture, { passive: true });
 
     this._bindSocket();
   }
@@ -443,19 +448,6 @@ export class VoiceChat {
               this._emitChange();
             }
           }).catch(() => {});
-        } else if (!this.audioPrimed) {
-          this.audioPrimed = true;
-          this.audioEl.src = SILENT_WAV_URI;
-          const p = this.audioEl.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              if (!this.remoteStream) {
-                try { this.audioEl.pause(); } catch (_) {}
-              }
-            }).catch(() => {
-              this.audioPrimed = false;
-            });
-          }
         }
       } catch (_) {}
     }
@@ -664,6 +656,14 @@ export class VoiceChat {
           this.audioBlocked = true;
           this._emitChange();
         });
+        // iOS Safari may hang resume() silently outside a user gesture; check state after 500ms
+        clearTimeout(this.relayResumeCheckTimer);
+        this.relayResumeCheckTimer = setTimeout(() => {
+          if (this.relayActive && this.relayCtx && this.relayCtx.state !== 'running' && !this.audioBlocked) {
+            this.audioBlocked = true;
+            this._emitChange();
+          }
+        }, 500);
       }
 
       const hasWorklet = await this._ensureWorkletLoaded(ctx);
@@ -697,7 +697,7 @@ export class VoiceChat {
           if (!this.relayActive || this.muted) return;
           const msg = e.data;
           if (!msg) return;
-          if (msg.rms > 0.022) this._setLocalSpeaking(true);
+          if (msg.rms > 0.014) this._setLocalSpeaking(true);
           if (msg.pcm && this.socket.connected) {
             this.socket.volatile.emit(
               'voice:pcm',
@@ -706,11 +706,12 @@ export class VoiceChat {
           }
         };
 
-        const zeroGain = ctx.createGain();
-        zeroGain.gain.value = 0;
+        // Tiny non-zero gain keeps WebKit/iOS Safari pulling the AudioWorklet graph continuously
+        const silentGain = ctx.createGain();
+        silentGain.gain.value = 0.00001;
         src.connect(captureNode);
-        captureNode.connect(zeroGain);
-        zeroGain.connect(ctx.destination);
+        captureNode.connect(silentGain);
+        silentGain.connect(ctx.destination);
 
         const playerNode = new AudioWorkletNode(ctx, 'iddaram-player', {
           numberOfInputs: 0,
@@ -722,7 +723,7 @@ export class VoiceChat {
 
         this.relayCaptureNode = captureNode;
         this.relayPlayerNode = playerNode;
-        this.relaySilentGain = zeroGain;
+        this.relaySilentGain = silentGain;
       } else {
         // Fallback for older browsers without AudioWorklet
         const processor = ctx.createScriptProcessor(2048, 1, 1);
@@ -736,14 +737,7 @@ export class VoiceChat {
           let sumSq = 0;
           for (let i = 0; i < input.length; i += 4) sumSq += input[i] * input[i];
           const rms = Math.sqrt(sumSq / Math.max(1, input.length / 4));
-          if (rms > 0.022) this._setLocalSpeaking(true);
-          if (rms > 0.008) this.relayHangFrames = 12;
-          else if (this.relayHangFrames > 0) this.relayHangFrames -= 1;
-
-          if (this.relayHangFrames <= 0) {
-            this.relaySampleBuf = [];
-            return;
-          }
+          if (rms > 0.014) this._setLocalSpeaking(true);
 
           const pcmChunk = downsampleToInt16(input, ctx.sampleRate, RELAY_SAMPLE_RATE);
           for (let i = 0; i < pcmChunk.length; i += 1) {
@@ -810,7 +804,7 @@ export class VoiceChat {
         sumSq += s * s;
       }
       const rms = Math.sqrt(sumSq / Math.max(1, int16.length / 4));
-      if (rms > 0.02) this._setPartnerSpeaking(true);
+      if (rms > 0.012) this._setPartnerSpeaking(true);
 
       const safeRate = Math.max(8000, Math.min(48000, Number(sampleRate) || RELAY_SAMPLE_RATE));
 
@@ -826,7 +820,7 @@ export class VoiceChat {
       const float32 = new Float32Array(int16.length);
       const fadeSamples = Math.min(32, Math.floor(int16.length / 4));
       for (let i = 0; i < int16.length; i += 1) {
-        let s = int16[i] / 0x8000;
+        let s = Math.tanh((int16[i] / 0x8000) * 1.6);
         if (i < fadeSamples) s *= i / fadeSamples;
         else if (i >= int16.length - fadeSamples) s *= (int16.length - 1 - i) / fadeSamples;
         float32[i] = s;
@@ -874,6 +868,7 @@ export class VoiceChat {
     this.relayHangFrames = 0;
     this.relayNextPlayTime = 0;
     this.audioBlocked = false;
+    clearTimeout(this.relayResumeCheckTimer);
     clearTimeout(this.speakDecayTimer);
     clearTimeout(this.localSpeakDecayTimer);
     this._stopFallbackScheduledNodes();
@@ -941,6 +936,7 @@ export class VoiceChat {
       const stream = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
       this.remoteStream = stream;
       if (this.audioEl) {
+        try { this.audioEl.removeAttribute('src'); } catch (_) {}
         this.audioEl.srcObject = stream;
         this.audioEl.muted = false;
         this.audioEl.volume = 1;
@@ -1038,15 +1034,18 @@ export class VoiceChat {
     this.elapsedSec = 0;
   }
 
-  /* Speaking indicators in P2P mode via pc.getStats() — zero AudioContext interference! */
+  /* Speaking indicators + one-way audio watchdog in P2P mode via pc.getStats() */
   _startP2pStatsMeter() {
     this._stopP2pStatsMeter();
+    this.p2pConnectedAt = Date.now();
+    this.p2pInboundBytes = 0;
     this.statsInterval = setInterval(async () => {
       if (!this.pc || this.relayActive || this.status !== 'connected') return;
       try {
         const stats = await this.pc.getStats();
         let localLevel = 0;
         let remoteLevel = 0;
+        let inboundBytes = 0;
         stats.forEach((s) => {
           if (s.type === 'media-source' && s.kind === 'audio' && typeof s.audioLevel === 'number') {
             localLevel = Math.max(localLevel, s.audioLevel);
@@ -1055,17 +1054,40 @@ export class VoiceChat {
             if (typeof s.audioLevel === 'number') {
               remoteLevel = Math.max(remoteLevel, s.audioLevel);
             }
+            if (s.type === 'inbound-rtp' && typeof s.bytesReceived === 'number') {
+              inboundBytes = Math.max(inboundBytes, s.bytesReceived);
+            }
           }
         });
-        const lSpeak = !this.muted && localLevel > 0.035;
-        const rSpeak = !this.partnerMuted && remoteLevel > 0.03;
+        this.p2pInboundBytes = inboundBytes;
+
+        // One-way P2P watchdog: if connected >6s with zero inbound audio bytes while partner isn't muted,
+        // automatically switch BOTH sides to universal relay so one-way NAT never leaves a player deaf!
+        if (
+          !this.partnerMuted &&
+          inboundBytes === 0 &&
+          this.p2pConnectedAt > 0 &&
+          Date.now() - this.p2pConnectedAt > 6000
+        ) {
+          this._enterRelayMode(true);
+          return;
+        }
+
+        // If remote <audio> somehow paused on mobile, surface the unblock button immediately
+        if (this.audioEl && this.remoteStream && this.audioEl.paused && !this.audioBlocked) {
+          this.audioBlocked = true;
+          this._emitChange();
+        }
+
+        const lSpeak = !this.muted && localLevel > 0.025;
+        const rSpeak = !this.partnerMuted && remoteLevel > 0.02;
         if (lSpeak !== this.localSpeaking || rSpeak !== this.partnerSpeaking) {
           this.localSpeaking = lSpeak;
           this.partnerSpeaking = rSpeak;
           this._emitChange();
         }
       } catch (_) {}
-    }, 160);
+    }, 200);
   }
 
   _stopP2pStatsMeter() {
