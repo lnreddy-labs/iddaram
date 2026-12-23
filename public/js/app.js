@@ -13,6 +13,8 @@ import {
 
 const DEFAULT_TITLE = 'Iddaram — Play Games Together';
 const CATEGORIES = ['All', 'Favorites', 'Quick', 'Strategy', 'Board', 'Word', 'Classic'];
+// Hidden until login & persistence features are introduced.
+const HISTORY_ENABLED = false;
 
 const socket = io();
 
@@ -345,7 +347,7 @@ function toggleFavorite(gameId) {
   else favs.add(gameId);
   const next = Array.from(favs);
   state.prefs = savePrefs({ favorites: next });
-  const coupleKey = state.room?.coupleKey || state.prefs.coupleKey;
+  const coupleKey = HISTORY_ENABLED ? state.room?.coupleKey || state.prefs.coupleKey : '';
   if (coupleKey) {
     fetch('/api/profile', {
       method: 'POST',
@@ -477,7 +479,9 @@ function renderAvatarPicker() {
 function createRoomWithGame(preferredGameId = '') {
   const name = getPlayerName();
   if (!name) return;
-  const coupleKey = $('create-couple-key')?.value?.trim() || state.prefs.coupleKey || '';
+  const coupleKey = HISTORY_ENABLED
+    ? $('create-couple-key')?.value?.trim() || state.prefs.coupleKey || ''
+    : '';
   if (coupleKey) state.prefs = savePrefs({ coupleKey });
   const turnTimerSec = Number(state.prefs.turnTimerSec || 0);
   $('create-error').classList.add('hidden');
@@ -1463,6 +1467,7 @@ function animateWheelTo(candidates, chosenIndex, chosenGameId) {
 
 // History modal (friendly non-technical copy!)
 async function openHistoryModal() {
+  if (!HISTORY_ENABLED) return;
   $('modal-history').classList.remove('hidden');
   const coupleKey = state.room?.coupleKey || state.prefs.coupleKey || '';
   const local = summarizeLocal(loadLocalHistory());
@@ -1629,14 +1634,16 @@ socket.on('game:event', (data) => {
     } else {
       playEndSound('lose');
     }
-    recordLocalMatch({
-      gameId: data.gameId || r.game?.id,
-      p0Name: r.players[0]?.name || 'Player 1',
-      p1Name: r.players[1]?.name || 'Player 2',
-      winnerSeat: res.winnerSeat,
-      isTie: res.isTie,
-      summary: res.summary,
-    });
+    if (HISTORY_ENABLED) {
+      recordLocalMatch({
+        gameId: data.gameId || r.game?.id,
+        p0Name: r.players[0]?.name || 'Player 1',
+        p1Name: r.players[1]?.name || 'Player 2',
+        winnerSeat: res.winnerSeat,
+        isTie: res.isTie,
+        summary: res.summary,
+      });
+    }
     renderRoom(data?.event || null);
     scheduleVictoryReveal();
     return;
@@ -1699,7 +1706,11 @@ socket.on('game:undoResolved', (data) => {
 // Event Wiring
 function wireUI() {
   if (state.prefs.name) $('player-name').value = state.prefs.name;
-  if (state.prefs.coupleKey) $('create-couple-key').value = state.prefs.coupleKey;
+  $('history-btn')?.classList.toggle('hidden', !HISTORY_ENABLED);
+  $('couple-key-details')?.classList.toggle('hidden', !HISTORY_ENABLED);
+  if (HISTORY_ENABLED && state.prefs.coupleKey && $('create-couple-key')) {
+    $('create-couple-key').value = state.prefs.coupleKey;
+  }
 
   $('tab-start').addEventListener('click', () => { audio.click(); setHomeMode('start'); });
   $('tab-join').addEventListener('click', () => { audio.click(); setHomeMode('join'); $('join-code').focus(); });
@@ -1999,25 +2010,27 @@ function wireUI() {
   });
 
   // History modal
-  $('history-btn').addEventListener('click', openHistoryModal);
-  $('export-history-btn').addEventListener('click', () => {
-    const blob = new Blob([exportHistoryJSON()], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'iddaram-history.json';
-    a.click();
-  });
-  $('import-history-input').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const count = importHistoryJSON(await file.text());
-      showToast(`Imported ${count} matches!`);
-      openHistoryModal();
-    } catch (_) {
-      showToast('Invalid JSON backup file.');
-    }
-  });
+  if (HISTORY_ENABLED) {
+    $('history-btn')?.addEventListener('click', openHistoryModal);
+    $('export-history-btn')?.addEventListener('click', () => {
+      const blob = new Blob([exportHistoryJSON()], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'iddaram-history.json';
+      a.click();
+    });
+    $('import-history-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const count = importHistoryJSON(await file.text());
+        showToast(`Imported ${count} matches!`);
+        openHistoryModal();
+      } catch (_) {
+        showToast('Invalid JSON backup file.');
+      }
+    });
+  }
 }
 
 // Boot

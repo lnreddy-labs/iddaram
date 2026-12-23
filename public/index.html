@@ -45,7 +45,7 @@
           <strong id="header-room-code">------</strong>
         </button>
 
-        <button type="button" class="icon-btn" id="history-btn" title="Stats & History" aria-label="Stats and History">📊</button>
+        <button type="button" class="icon-btn hidden" id="history-btn" title="Stats & History" aria-label="Stats and History">📊</button>
         <button type="button" class="icon-btn" id="theme-btn" title="Themes & Settings" aria-label="Themes and Settings">🎨</button>
         <button type="button" class="icon-btn" id="sound-toggle-btn" title="Mute / Unmute" aria-label="Toggle sound">🔊</button>
         <button type="button" class="icon-btn leave-btn hidden" id="leave-room-btn" aria-label="Leave room">
@@ -112,7 +112,7 @@
               <span>Tap any game below to start right away, or create a room to browse together:</span>
               <button type="button" class="btn btn-primary btn-sm" id="quick-create-btn">Create Room</button>
             </div>
-            <details class="couple-key-details">
+            <details class="couple-key-details hidden" id="couple-key-details">
               <summary>Track shared history across devices? (optional Couple Key)</summary>
               <div class="field" style="margin-top:10px;margin-bottom:0;">
                 <input id="create-couple-key" class="input" type="text" maxlength="32" placeholder="e.g. hari-priya" />
