@@ -10,6 +10,92 @@ const START_OFFSETS = [0, 26];
 const SAFE_SQUARES = [0, 8, 13, 21, 26, 34, 39, 47];
 const SAFE_SET = new Set(SAFE_SQUARES);
 
+const STORAGE_COLOR_KEY = 'iddaram_ludo_color';
+
+const COLOR_ORDER = ['red', 'blue', 'green', 'yellow', 'purple', 'pink'];
+const COLOR_META = {
+  red: {
+    name: 'Ruby Red',
+    short: 'Red',
+    main: '#E13F3F',
+    light: '#FF7575',
+    dark: '#B22222',
+    deep: '#7E1414',
+    soft: '#FDECEC',
+    softDark: 'rgba(225, 63, 63, 0.24)',
+    rim: '#F9C4C4',
+    glow: 'rgba(225, 63, 63, 0.36)',
+    ink: '#FFFFFF',
+  },
+  blue: {
+    name: 'Royal Blue',
+    short: 'Blue',
+    main: '#2563EB',
+    light: '#6AA3FF',
+    dark: '#1D4ED8',
+    deep: '#12318E',
+    soft: '#EAF2FF',
+    softDark: 'rgba(37, 99, 235, 0.26)',
+    rim: '#BDD6FF',
+    glow: 'rgba(37, 99, 235, 0.34)',
+    ink: '#FFFFFF',
+  },
+  green: {
+    name: 'Emerald',
+    short: 'Green',
+    main: '#16A34A',
+    light: '#57E089',
+    dark: '#117E39',
+    deep: '#0B5326',
+    soft: '#E7F8EE',
+    softDark: 'rgba(22, 163, 74, 0.25)',
+    rim: '#B7ECCB',
+    glow: 'rgba(22, 163, 74, 0.34)',
+    ink: '#FFFFFF',
+  },
+  yellow: {
+    name: 'Solar Gold',
+    short: 'Gold',
+    main: '#EAB308',
+    light: '#FFE26A',
+    dark: '#B88300',
+    deep: '#7C5600',
+    soft: '#FEF7DA',
+    softDark: 'rgba(234, 179, 8, 0.24)',
+    rim: '#F9E18D',
+    glow: 'rgba(234, 179, 8, 0.38)',
+    ink: '#4A3100',
+  },
+  purple: {
+    name: 'Amethyst',
+    short: 'Plum',
+    main: '#8B5CF6',
+    light: '#BE9CFF',
+    dark: '#6D28D9',
+    deep: '#4B169B',
+    soft: '#F2ECFF',
+    softDark: 'rgba(139, 92, 246, 0.26)',
+    rim: '#D7C3FF',
+    glow: 'rgba(139, 92, 246, 0.35)',
+    ink: '#FFFFFF',
+  },
+  pink: {
+    name: 'Rose',
+    short: 'Rose',
+    main: '#EC4899',
+    light: '#FF8DC6',
+    dark: '#BE185D',
+    deep: '#880D40',
+    soft: '#FDECF4',
+    softDark: 'rgba(236, 72, 153, 0.25)',
+    rim: '#FBC2DD',
+    glow: 'rgba(236, 72, 153, 0.35)',
+    ink: '#FFFFFF',
+  },
+};
+
+const CLASSIC_FILLER_PRIORITY = ['green', 'blue', 'yellow', 'red', 'purple', 'pink'];
+
 // Mirrors server/games/ludo.js exact 52-square clockwise ring [row, col]
 const GLOBAL_PATH_COORDS = [
   [13, 6], [12, 6], [11, 6], [10, 6], [9, 6],
@@ -29,67 +115,87 @@ const GLOBAL_PATH_COORDS = [
 
 // 5-square colored home stretches (pos 51..55)
 const HOME_STRETCH_COORDS = [
-  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]], // Seat 0 (Coral -> bottom)
-  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],     // Seat 1 (Teal -> top)
+  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]], // Seat 0 -> bottom
+  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],     // Seat 1 -> top
 ];
 
-// Inner yard pad centers (grid units, cell center = +0.5)
+// Inner yard socket centers (grid units)
 const YARD_PADS_4 = [
-  // Seat 0: bottom-left yard (rows 9..14, cols 0..5)
-  [[10.95, 1.95], [10.95, 4.05], [13.05, 1.95], [13.05, 4.05]],
-  // Seat 1: top-right yard (rows 0..5, cols 9..14)
-  [[1.95, 10.95], [1.95, 13.05], [4.05, 10.95], [4.05, 13.05]],
+  [[10.9, 1.9], [10.9, 4.1], [13.1, 1.9], [13.1, 4.1]],
+  [[1.9, 10.9], [1.9, 13.1], [4.1, 10.9], [4.1, 13.1]],
 ];
 
 const YARD_PADS_2 = [
-  [[12.0, 2.05], [12.0, 3.95]],
-  [[3.0, 11.05], [3.0, 12.95]],
+  [[12.0, 2.0], [12.0, 4.0]],
+  [[3.0, 11.0], [3.0, 13.0]],
 ];
 
-// Finished token spots inside each player's central home triangle
+// Finished pawn spots inside each player's central home triangle
 const HOME_SPOTS_4 = [
-  [[8.42, 6.82], [8.42, 7.27], [8.42, 7.73], [8.42, 8.18]], // Seat 0 bottom triangle
-  [[6.58, 6.82], [6.58, 7.27], [6.58, 7.73], [6.58, 8.18]], // Seat 1 top triangle
+  [[8.48, 6.72], [8.48, 7.24], [8.48, 7.76], [8.48, 8.28]],
+  [[6.62, 6.72], [6.62, 7.24], [6.62, 7.76], [6.62, 8.28]],
 ];
 
 const HOME_SPOTS_2 = [
-  [[8.38, 7.12], [8.38, 7.88]],
-  [[6.62, 7.12], [6.62, 7.88]],
+  [[8.44, 7.05], [8.44, 7.95]],
+  [[6.66, 7.05], [6.66, 7.95]],
 ];
 
-// Standard die pip positions in 0..100 SVG viewBox
-const DIE_PIPS = {
-  1: [[50, 50]],
-  2: [[28, 28], [72, 72]],
-  3: [[28, 28], [50, 50], [72, 72]],
-  4: [[28, 28], [72, 28], [28, 72], [72, 72]],
-  5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]],
-  6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
+// Standard 3x3 grid pip positions for CSS 3D dice faces (1..6)
+const FACE_PIPS = {
+  1: ['c'],
+  2: ['tl', 'br'],
+  3: ['tl', 'c', 'br'],
+  4: ['tl', 'tr', 'bl', 'br'],
+  5: ['tl', 'tr', 'c', 'bl', 'br'],
+  6: ['tl', 'tr', 'ml', 'mr', 'bl', 'br'],
+};
+
+// Exact rotations to bring each cube face forward (opposite faces sum to 7)
+const FACE_ROTATIONS = {
+  1: { x: 0, y: 0 },
+  2: { x: -90, y: 0 },
+  3: { x: 0, y: -90 },
+  4: { x: 0, y: 90 },
+  5: { x: 90, y: 0 },
+  6: { x: 0, y: 180 },
 };
 
 let rootEl = null;
 let hudEl = null;
+let colorPopoverEl = null;
 let bannerEl = null;
 let boardHost = null;
 let dockEl = null;
+let cubeEl = null;
+let cubeShadowEl = null;
+let diceGlowEl = null;
 let boardSvg = null;
 let previewLayer = null;
 let fxLayer = null;
 let tokensLayer = null;
 let tokenNodes = new Map();
 let builtBoardSig = '';
-let lastBannerKey = '';
-let lastMoveFxKey = '';
-let lastPositionsKey = '';
+let colorPopoverOpen = false;
 let currentState = null;
 let currentCtx = null;
 let sending = false;
-let rollingTimer = null;
+let displayTokens = null;
+let displayDice = 6;
+let rollToggle = false;
+let animTimers = [];
+let isAnimatingMove = false;
+let lastRenderedMoveCount = -1;
+let lastPositionsKey = '';
+let lastAnimatedKey = '';
+
 let boardClickHandler = null;
 let boardKeyHandler = null;
 let boardEnterHandler = null;
 let boardLeaveHandler = null;
 let dockClickHandler = null;
+let hudClickHandler = null;
+let docClickHandler = null;
 
 function el(tag, attrs = {}, parent = null) {
   const node = document.createElement(tag);
@@ -117,6 +223,75 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function cloneTokens(tokens) {
+  return [
+    Array.isArray(tokens?.[0]) ? [...tokens[0]] : [],
+    Array.isArray(tokens?.[1]) ? [...tokens[1]] : [],
+  ];
+}
+
+function schedule(fn, ms) {
+  const id = setTimeout(() => {
+    animTimers = animTimers.filter((t) => t !== id);
+    fn();
+  }, ms);
+  animTimers.push(id);
+  return id;
+}
+
+function clearAnimTimers() {
+  for (const id of animTimers) clearTimeout(id);
+  animTimers = [];
+  isAnimatingMove = false;
+}
+
+function getColors(state) {
+  if (Array.isArray(state?.colors) && state.colors.length === 2) {
+    const c0 = COLOR_META[state.colors[0]] ? state.colors[0] : 'red';
+    const c1 = COLOR_META[state.colors[1]] && state.colors[1] !== c0 ? state.colors[1] : (c0 === 'yellow' ? 'red' : 'yellow');
+    return [c0, c1];
+  }
+  return ['red', 'yellow'];
+}
+
+function getFillerColors(activeColors) {
+  const taken = new Set(activeColors);
+  const avail = CLASSIC_FILLER_PRIORITY.filter((c) => !taken.has(c));
+  return [avail[0] || 'green', avail[1] || 'blue'];
+}
+
+function applyRootColorVars(state) {
+  if (!rootEl) return;
+  const [c0, c1] = getColors(state);
+  const m0 = COLOR_META[c0];
+  const m1 = COLOR_META[c1];
+  const vars = {
+    '--ld-p0': m0.main,
+    '--ld-p0-light': m0.light,
+    '--ld-p0-dark': m0.dark,
+    '--ld-p0-deep': m0.deep,
+    '--ld-p0-soft': m0.soft,
+    '--ld-p0-soft-dark': m0.softDark,
+    '--ld-p0-rim': m0.rim,
+    '--ld-p0-glow': m0.glow,
+    '--ld-p0-ink': m0.ink,
+    '--ld-p1': m1.main,
+    '--ld-p1-light': m1.light,
+    '--ld-p1-dark': m1.dark,
+    '--ld-p1-deep': m1.deep,
+    '--ld-p1-soft': m1.soft,
+    '--ld-p1-soft-dark': m1.softDark,
+    '--ld-p1-rim': m1.rim,
+    '--ld-p1-glow': m1.glow,
+    '--ld-p1-ink': m1.ink,
+  };
+  for (const [k, v] of Object.entries(vars)) {
+    rootEl.style.setProperty(k, v);
+  }
+  rootEl.dataset.c0 = c0;
+  rootEl.dataset.c1 = c1;
 }
 
 function getPlayer(ctx, seat) {
@@ -154,55 +329,107 @@ function getTokenCenter(seat, tokenIdx, pos, count) {
 
 function getStackOffsets(count) {
   if (count <= 1) return [{ dx: 0, dy: 0, scale: 1 }];
-  if (count === 2) return [{ dx: -8, dy: 0, scale: 0.8 }, { dx: 8, dy: 0, scale: 0.8 }];
+  if (count === 2) return [{ dx: -9, dy: 0, scale: 0.84 }, { dx: 9, dy: 0, scale: 0.84 }];
   if (count === 3) {
     return [
-      { dx: 0, dy: -7.5, scale: 0.72 },
-      { dx: -8, dy: 6.5, scale: 0.72 },
-      { dx: 8, dy: 6.5, scale: 0.72 },
+      { dx: 0, dy: -7, scale: 0.78 },
+      { dx: -9, dy: 6, scale: 0.78 },
+      { dx: 9, dy: 6, scale: 0.78 },
     ];
   }
   if (count === 4) {
     return [
-      { dx: -8, dy: -8, scale: 0.68 },
-      { dx: 8, dy: -8, scale: 0.68 },
-      { dx: -8, dy: 8, scale: 0.68 },
-      { dx: 8, dy: 8, scale: 0.68 },
+      { dx: -9, dy: -7, scale: 0.72 },
+      { dx: 9, dy: -7, scale: 0.72 },
+      { dx: -9, dy: 7, scale: 0.72 },
+      { dx: 9, dy: 7, scale: 0.72 },
     ];
   }
-  const radius = 10;
+  const radius = 10.5;
   return Array.from({ length: count }, (_, i) => {
     const angle = (Math.PI * 2 * i) / count - Math.PI / 2;
-    return { dx: Math.cos(angle) * radius, dy: Math.sin(angle) * radius, scale: 0.62 };
+    return { dx: Math.cos(angle) * radius, dy: Math.sin(angle) * radius, scale: 0.66 };
   });
 }
 
-function starPoints(cx, cy, outerR, innerR) {
+function starPoints(cx, cy, outerR, innerR, spikes = 8) {
   const pts = [];
-  for (let i = 0; i < 10; i += 1) {
-    const angle = (Math.PI / 5) * i - Math.PI / 2;
+  const total = spikes * 2;
+  for (let i = 0; i < total; i += 1) {
+    const angle = (Math.PI / spikes) * i - Math.PI / 2;
     const r = i % 2 === 0 ? outerR : innerR;
     pts.push(`${(cx + Math.cos(angle) * r).toFixed(1)},${(cy + Math.sin(angle) * r).toFixed(1)}`);
   }
   return pts.join(' ');
 }
 
-function buildDieSvg(value, cls = 'ld-die-svg') {
-  const face = value >= 1 && value <= 6 ? value : 1;
-  const pips = DIE_PIPS[face] || [];
-  const dots = pips
-    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9.5" class="ld-die-pip" />`)
-    .join('');
-  return `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true">${dots}</svg>`;
-}
-
 function countHome(tokens) {
   return Array.isArray(tokens) ? tokens.filter((p) => p === HOME_POS).length : 0;
+}
+
+function savePreferredColor(color) {
+  try {
+    localStorage.setItem(STORAGE_COLOR_KEY, color);
+  } catch (_) {}
+}
+
+function miniPawnSvg(colorKey) {
+  const m = COLOR_META[colorKey] || COLOR_META.red;
+  return `<svg class="ld-mini-pawn" viewBox="0 0 28 32" aria-hidden="true">
+    <ellipse cx="14" cy="27.5" rx="9" ry="3.2" fill="rgba(0,0,0,0.2)"/>
+    <path d="M 6.5 25 C 7 18, 10.2 15.5, 11.2 11.5 L 16.8 11.5 C 17.8 15.5, 21 18, 21.5 25 C 21.6 27.6, 18.2 28.8, 14 28.8 C 9.8 28.8, 6.4 27.6, 6.5 25 Z" fill="${m.main}" stroke="#fff" stroke-width="1.8"/>
+    <circle cx="14" cy="8.5" r="5.6" fill="${m.light}" stroke="#fff" stroke-width="1.8"/>
+    <circle cx="12.2" cy="6.8" r="1.8" fill="rgba(255,255,255,0.75)"/>
+  </svg>`;
+}
+
+function renderColorPopover(state, ctx) {
+  if (!colorPopoverEl) return;
+  if (!colorPopoverOpen || state.status !== 'playing') {
+    colorPopoverEl.classList.add('is-hidden');
+    return;
+  }
+  const mySeat = ctx?.mySeat ?? 0;
+  const oppSeat = mySeat === 0 ? 1 : 0;
+  const colors = getColors(state);
+  const myColor = colors[mySeat];
+  const oppColor = colors[oppSeat];
+  const oppPlayer = getPlayer(ctx, oppSeat);
+
+  colorPopoverEl.classList.remove('is-hidden');
+  colorPopoverEl.innerHTML = `
+    <div class="ld-color-pop-head">
+      <span>Pick your pawn color</span>
+      <button type="button" class="ld-color-pop-close" data-action="close-colors" aria-label="Close color picker">✕</button>
+    </div>
+    <div class="ld-color-swatches">
+      ${COLOR_ORDER.map((c) => {
+        const m = COLOR_META[c];
+        const isMine = c === myColor;
+        const isOpp = c === oppColor;
+        return `<button
+          type="button"
+          class="ld-color-swatch${isMine ? ' is-mine' : ''}${isOpp ? ' is-taken' : ''}"
+          data-color="${c}"
+          style="--sw:${m.main};--sw-light:${m.light};--sw-dark:${m.dark};--sw-ink:${m.ink};"
+          title="${isOpp ? `${oppPlayer.name} is using ${m.name}` : m.name}"
+          aria-label="${isOpp ? `${m.name} (taken by ${oppPlayer.name})` : `Select ${m.name}`}"
+        >
+          <span class="ld-swatch-orb">
+            ${isMine ? '<span class="ld-swatch-check">✓</span>' : isOpp ? `<span class="ld-swatch-lock">${escapeHtml(oppPlayer.avatar || '🔒')}</span>` : ''}
+          </span>
+          <span class="ld-swatch-label">${escapeHtml(m.short)}</span>
+        </button>`;
+      }).join('')}
+    </div>
+  `;
 }
 
 function renderHud(state, ctx) {
   const p0 = getPlayer(ctx, 0);
   const p1 = getPlayer(ctx, 1);
+  const colors = getColors(state);
+  const mySeat = ctx?.mySeat ?? 0;
   const total = state.tokensPerPlayer || 4;
   const h0 = countHome(state.tokens?.[0]);
   const h1 = countHome(state.tokens?.[1]);
@@ -214,36 +441,74 @@ function renderHud(state, ctx) {
       `<span class="ld-home-pip${i < homeCount ? ' is-filled' : ''}"></span>`
     ).join('');
 
+  const colorChip = (seat) => {
+    const isMe = seat === mySeat && playing;
+    const m = COLOR_META[colors[seat]];
+    if (!isMe) {
+      return `<span class="ld-color-tag" title="${escapeHtml(m.name)}">${miniPawnSvg(colors[seat])}</span>`;
+    }
+    return `<button
+      type="button"
+      class="ld-color-btn${colorPopoverOpen ? ' is-open' : ''}"
+      data-action="toggle-colors"
+      title="Change your pawn color (${escapeHtml(m.name)})"
+      aria-label="Change your pawn color"
+    >
+      ${miniPawnSvg(colors[seat])}
+      <span class="ld-color-caret" aria-hidden="true">▾</span>
+    </button>`;
+  };
+
   hudEl.innerHTML = `
     <div class="ld-player-pill p0${activeSeat === 0 ? ' is-active' : ''}${state.winnerSeat === 0 ? ' is-winner' : ''}">
-      <span class="ld-pill-avatar">${escapeHtml(p0.avatar || '🦊')}</span>
+      <span class="ld-pill-avatar-wrap">
+        <span class="ld-pill-avatar">${escapeHtml(p0.avatar || '🦊')}</span>
+        ${activeSeat === 0 ? '<span class="ld-turn-dot"></span>' : ''}
+      </span>
       <div class="ld-pill-info">
-        <span class="ld-pill-name">${escapeHtml(p0.name)}</span>
+        <span class="ld-pill-top">
+          <span class="ld-pill-name">${escapeHtml(p0.name)}</span>
+          ${colorChip(0)}
+        </span>
         <span class="ld-home-badge">
           <span class="ld-home-pips">${makePips(h0, total)}</span>
-          <span>${h0}/${total} Home</span>
+          <span>${h0}/${total}</span>
         </span>
       </div>
     </div>
-    <div class="ld-vs-badge">
+    <div class="ld-vs-badge${playing ? ` p${state.turnSeat}` : ''}">
       ${playing
-        ? (state.turnSeat === (ctx?.mySeat ?? 0) ? 'Your turn' : `${escapeHtml(getPlayer(ctx, state.turnSeat).name)}’s turn`)
+        ? (state.turnSeat === mySeat ? 'Your turn' : `${escapeHtml(getPlayer(ctx, state.turnSeat).name)}’s turn`)
         : 'Finished'}
     </div>
     <div class="ld-player-pill p1${activeSeat === 1 ? ' is-active' : ''}${state.winnerSeat === 1 ? ' is-winner' : ''}">
       <div class="ld-pill-info align-end">
-        <span class="ld-pill-name">${escapeHtml(p1.name)}</span>
+        <span class="ld-pill-top">
+          ${colorChip(1)}
+          <span class="ld-pill-name">${escapeHtml(p1.name)}</span>
+        </span>
         <span class="ld-home-badge">
-          <span>${h1}/${total} Home</span>
+          <span>${h1}/${total}</span>
           <span class="ld-home-pips">${makePips(h1, total)}</span>
         </span>
       </div>
-      <span class="ld-pill-avatar">${escapeHtml(p1.avatar || '🐰')}</span>
+      <span class="ld-pill-avatar-wrap">
+        <span class="ld-pill-avatar">${escapeHtml(p1.avatar || '🐰')}</span>
+        ${activeSeat === 1 ? '<span class="ld-turn-dot"></span>' : ''}
+      </span>
     </div>
   `;
+
+  renderColorPopover(state, ctx);
 }
 
-function renderBanner(state, ctx) {
+function renderBanner(state, ctx, override = null) {
+  if (override) {
+    bannerEl.className = override.cls;
+    bannerEl.innerHTML = `<span class="ld-banner-icon">${override.icon}</span><span>${escapeHtml(override.text)}</span>`;
+    return;
+  }
+
   const mySeat = ctx?.mySeat ?? 0;
   const ev = state.lastEvent;
   let text = '';
@@ -254,48 +519,55 @@ function renderBanner(state, ctx) {
     const winner = getPlayer(ctx, state.winnerSeat);
     icon = '🏆';
     text = state.winnerSeat === mySeat
-      ? 'Victory! All your tokens made it home!'
-      : `${winner.name} brought every token home!`;
-    cls += state.winnerSeat === 0 ? ' p0 is-pop' : ' p1 is-pop';
+      ? 'Victory! Every pawn made it home!'
+      : `${winner.name} brought every pawn home!`;
+    cls += ` p${state.winnerSeat} is-pop`;
   } else if (ev?.type === 'roll' && ev.forfeited) {
     const who = getPlayer(ctx, ev.seat);
     icon = '😅';
     text = ev.seat === mySeat
       ? 'Three 6s in a row — turn forfeited!'
-      : `${who.name} rolled three 6s — turn passes to you!`;
+      : `${who.name} rolled three 6s — your turn!`;
     cls += ' is-warn is-pop';
   } else if (ev?.type === 'roll' && ev.passed) {
     const who = getPlayer(ctx, ev.seat);
     icon = '⏭️';
     text = ev.seat === mySeat
-      ? `Rolled ${ev.dice} — no moves available, turn passed`
+      ? `Rolled ${ev.dice} — no moves, turn passed`
       : `${who.name} rolled ${ev.dice} with no moves — your turn!`;
     cls += ' is-neutral is-pop';
-  } else if (ev?.type === 'move' && ev.captured?.length) {
+  } else if (ev?.captured?.length) {
     const who = getPlayer(ctx, ev.seat);
     icon = '💥';
     text = ev.seat === mySeat
-      ? `Captured! Sent ${ev.captured.length > 1 ? `${ev.captured.length} tokens` : 'a token'} home — bonus roll!`
-      : `${who.name} bumped your token — bonus roll!`;
-    cls += ev.seat === 0 ? ' p0 is-pop' : ' p1 is-pop';
-  } else if (ev?.type === 'move' && ev.reachedHome) {
+      ? `Captured! Sent ${ev.captured.length > 1 ? `${ev.captured.length} pawns` : 'a pawn'} back — bonus roll!`
+      : `${who.name} bumped your pawn — bonus roll!`;
+    cls += ` p${ev.seat} is-pop`;
+  } else if (ev?.reachedHome) {
     const who = getPlayer(ctx, ev.seat);
     icon = '🏠';
     text = ev.seat === mySeat
-      ? 'Token reached home! Bonus roll!'
-      : `${who.name} scored a token home — bonus roll!`;
-    cls += ev.seat === 0 ? ' p0 is-pop' : ' p1 is-pop';
-  } else if (ev?.type === 'move' && ev.bonusTurn && ev.bonusReason === 'six') {
+      ? 'Pawn reached home! Bonus roll!'
+      : `${who.name} brought a pawn home — bonus roll!`;
+    cls += ` p${ev.seat} is-pop`;
+  } else if (ev?.bonusTurn && ev.bonusReason === 'six') {
     const who = getPlayer(ctx, ev.seat);
     icon = '✨';
+    text = ev.autoMoved
+      ? (ev.seat === mySeat ? 'Rolled 6 · auto-moved! Bonus roll!' : `${who.name} rolled 6 · bonus roll!`)
+      : (ev.seat === mySeat ? 'Rolled a 6 — bonus roll!' : `${who.name} gets a bonus roll!`);
+    cls += ` p${ev.seat} is-pop`;
+  } else if (ev?.autoMoved) {
+    const who = getPlayer(ctx, ev.seat);
+    icon = '⚡';
     text = ev.seat === mySeat
-      ? 'Rolled a 6 — bonus roll!'
-      : `${who.name} gets a bonus roll!`;
-    cls += ev.seat === 0 ? ' p0 is-pop' : ' p1 is-pop';
+      ? `Rolled ${ev.dice} — auto-moved your pawn!`
+      : `${who.name} rolled ${ev.dice} — moved automatically`;
+    cls += ` p${ev.seat}`;
   } else if (state.phase === 'move' && state.turnSeat === mySeat) {
     icon = '👆';
-    text = `Rolled ${state.dice} — tap a glowing token to move`;
-    cls += mySeat === 0 ? ' p0' : ' p1';
+    text = `Rolled ${state.dice} — pick a glowing pawn to move`;
+    cls += ` p${mySeat}`;
   } else {
     bannerEl.className = 'ld-banner is-hidden';
     bannerEl.innerHTML = '';
@@ -306,82 +578,205 @@ function renderBanner(state, ctx) {
   bannerEl.innerHTML = `<span class="ld-banner-icon">${icon}</span><span>${escapeHtml(text)}</span>`;
 }
 
-function drawCornerYard(parent, seat, rowStart, colStart, isActivePlayer, count, player) {
+function buildDefs(svg) {
+  const defs = svgEl('defs', {}, svg);
+
+  // Soft board tile shadow
+  const tileDrop = svgEl('filter', { id: 'ld-tile-shadow', x: '-10%', y: '-10%', width: '125%', height: '130%' }, defs);
+  svgEl('feDropShadow', { dx: 0, dy: 1.4, stdDeviation: 1.1, 'flood-color': '#2B1F12', 'flood-opacity': '0.16' }, tileDrop);
+
+  // Deep yard cushion shadow
+  const cardDrop = svgEl('filter', { id: 'ld-card-shadow', x: '-15%', y: '-15%', width: '135%', height: '140%' }, defs);
+  svgEl('feDropShadow', { dx: 0, dy: 4, stdDeviation: 4, 'flood-color': '#1A1410', 'flood-opacity': '0.2' }, cardDrop);
+
+  // Medallion glow
+  const medDrop = svgEl('filter', { id: 'ld-med-shadow', x: '-30%', y: '-30%', width: '160%', height: '160%' }, defs);
+  svgEl('feDropShadow', { dx: 0, dy: 3, stdDeviation: 3, 'flood-color': '#1A1410', 'flood-opacity': '0.28' }, medDrop);
+
+  // Board wood/walnut frame gradient
+  const frameGrad = svgEl('linearGradient', { id: 'ld-frame-grad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' }, defs);
+  svgEl('stop', { offset: '0%', 'stop-color': '#EFE5D5' }, frameGrad);
+  svgEl('stop', { offset: '55%', 'stop-color': '#E3D4BE' }, frameGrad);
+  svgEl('stop', { offset: '100%', 'stop-color': '#D2BF9F' }, frameGrad);
+
+  const darkFrameGrad = svgEl('linearGradient', { id: 'ld-frame-grad-dark', x1: '0%', y1: '0%', x2: '100%', y2: '100%' }, defs);
+  svgEl('stop', { offset: '0%', 'stop-color': '#353944' }, darkFrameGrad);
+  svgEl('stop', { offset: '100%', 'stop-color': '#21242C' }, darkFrameGrad);
+
+  // Golden star metallic gradient
+  const goldGrad = svgEl('linearGradient', { id: 'ld-gold-grad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' }, defs);
+  svgEl('stop', { offset: '0%', 'stop-color': '#FFE680' }, goldGrad);
+  svgEl('stop', { offset: '50%', 'stop-color': '#E8A920' }, goldGrad);
+  svgEl('stop', { offset: '100%', 'stop-color': '#B6770E' }, goldGrad);
+
+  // Center jewel badge
+  const jewelGrad = svgEl('radialGradient', { id: 'ld-jewel-grad', cx: '38%', cy: '32%', r: '70%' }, defs);
+  svgEl('stop', { offset: '0%', 'stop-color': '#FFFDF7' }, jewelGrad);
+  svgEl('stop', { offset: '65%', 'stop-color': '#F8EBD0' }, jewelGrad);
+  svgEl('stop', { offset: '100%', 'stop-color': '#E6D0A3' }, jewelGrad);
+
+  // Recessed socket radial inner shadow
+  const socketGrad = svgEl('radialGradient', { id: 'ld-socket-grad', cx: '50%', cy: '35%', r: '62%' }, defs);
+  svgEl('stop', { offset: '0%', 'stop-color': '#FFFFFF', 'stop-opacity': '0.96' }, socketGrad);
+  svgEl('stop', { offset: '70%', 'stop-color': '#F2ECE2', 'stop-opacity': '0.96' }, socketGrad);
+  svgEl('stop', { offset: '100%', 'stop-color': '#D7CBB8', 'stop-opacity': '1' }, socketGrad);
+
+  // Generate rich enamel gradients for every color option
+  for (const key of COLOR_ORDER) {
+    const m = COLOR_META[key];
+
+    const yardGrad = svgEl('linearGradient', { id: `ld-yard-${key}`, x1: '0%', y1: '0%', x2: '100%', y2: '100%' }, defs);
+    svgEl('stop', { offset: '0%', 'stop-color': m.light }, yardGrad);
+    svgEl('stop', { offset: '48%', 'stop-color': m.main }, yardGrad);
+    svgEl('stop', { offset: '100%', 'stop-color': m.dark }, yardGrad);
+
+    const triGrad = svgEl('radialGradient', { id: `ld-tri-${key}`, cx: '45%', cy: '40%', r: '80%' }, defs);
+    svgEl('stop', { offset: '0%', 'stop-color': m.light }, triGrad);
+    svgEl('stop', { offset: '55%', 'stop-color': m.main }, triGrad);
+    svgEl('stop', { offset: '100%', 'stop-color': m.dark }, triGrad);
+
+    const laneGrad = svgEl('linearGradient', { id: `ld-lane-${key}`, x1: '0%', y1: '0%', x2: '0%', y2: '100%' }, defs);
+    svgEl('stop', { offset: '0%', 'stop-color': m.light }, laneGrad);
+    svgEl('stop', { offset: '100%', 'stop-color': m.main }, laneGrad);
+
+    const pawnBodyGrad = svgEl('linearGradient', { id: `ld-pawn-body-${key}`, x1: '18%', y1: '0%', x2: '88%', y2: '100%' }, defs);
+    svgEl('stop', { offset: '0%', 'stop-color': m.light }, pawnBodyGrad);
+    svgEl('stop', { offset: '42%', 'stop-color': m.main }, pawnBodyGrad);
+    svgEl('stop', { offset: '86%', 'stop-color': m.dark }, pawnBodyGrad);
+    svgEl('stop', { offset: '100%', 'stop-color': m.deep }, pawnBodyGrad);
+
+    const pawnHeadGrad = svgEl('radialGradient', { id: `ld-pawn-head-${key}`, cx: '34%', cy: '28%', r: '72%' }, defs);
+    svgEl('stop', { offset: '0%', 'stop-color': '#FFFFFF', 'stop-opacity': '0.92' }, pawnHeadGrad);
+    svgEl('stop', { offset: '26%', 'stop-color': m.light }, pawnHeadGrad);
+    svgEl('stop', { offset: '70%', 'stop-color': m.main }, pawnHeadGrad);
+    svgEl('stop', { offset: '100%', 'stop-color': m.deep }, pawnHeadGrad);
+
+    const pawnBaseGrad = svgEl('linearGradient', { id: `ld-pawn-base-${key}`, x1: '0%', y1: '0%', x2: '0%', y2: '100%' }, defs);
+    svgEl('stop', { offset: '0%', 'stop-color': m.main }, pawnBaseGrad);
+    svgEl('stop', { offset: '100%', 'stop-color': m.deep }, pawnBaseGrad);
+  }
+}
+
+function drawCornerYard(parent, { seat, rowStart, colStart, colorKey, isActivePlayer, count, player }) {
   const x = colStart * CELL;
   const y = rowStart * CELL;
   const w = 6 * CELL;
+  const m = COLOR_META[colorKey] || COLOR_META.red;
+
   const g = svgEl('g', {
-    class: `ld-yard${isActivePlayer ? ` p${seat}` : ' is-neutral'}`,
+    class: `ld-yard${isActivePlayer ? ` p${seat} is-active-yard` : ' is-filler'}`,
   }, parent);
 
+  // Outer rich enamel bevel
   svgEl('rect', {
     class: 'ld-yard-bg',
-    x: x + 2,
-    y: y + 2,
-    width: w - 4,
-    height: w - 4,
-    rx: 14,
+    x: x + 3,
+    y: y + 3,
+    width: w - 6,
+    height: w - 6,
+    rx: 18,
+    fill: `url(#ld-yard-${colorKey})`,
+    opacity: isActivePlayer ? '1' : '0.42',
   }, g);
 
-  if (!isActivePlayer) {
-    // Delicate minimal emblem on the two unused corners
-    const cx = x + w / 2;
-    const cy = y + w / 2;
-    svgEl('circle', {
-      class: 'ld-yard-deco-ring',
-      cx,
-      cy,
-      r: 44,
+  // Glossy diagonal sheen overlay on active yards
+  if (isActivePlayer) {
+    svgEl('path', {
+      d: `M ${x + 20} ${y + 3} L ${x + w - 22} ${y + 3} Q ${x + w - 3} ${y + 3} ${x + w - 3} ${y + 22} L ${x + w - 3} ${y + 62} Q ${x + w * 0.45} ${y + 34} ${x + 3} ${y + 92} L ${x + 3} ${y + 22} Q ${x + 3} ${y + 3} ${x + 20} ${y + 3} Z`,
+      fill: '#FFFFFF',
+      opacity: '0.16',
     }, g);
-    svgEl('polygon', {
-      class: 'ld-yard-deco-diamond',
-      points: `${cx},${cy - 26} ${cx + 26},${cy} ${cx},${cy + 26} ${cx - 26},${cy}`,
-    }, g);
-    svgEl('circle', {
-      class: 'ld-yard-deco-dot',
-      cx,
-      cy,
-      r: 6,
-    }, g);
-    return;
   }
 
-  // Inner white/surface cushion card
-  const inset = 30;
+  // Inner cushion card
+  const inset = isActivePlayer ? 28 : 34;
   svgEl('rect', {
     class: 'ld-yard-card',
     x: x + inset,
     y: y + inset,
     width: w - inset * 2,
     height: w - inset * 2,
-    rx: 20,
+    rx: 24,
+    filter: isActivePlayer ? 'url(#ld-card-shadow)' : undefined,
+    opacity: isActivePlayer ? '1' : '0.84',
   }, g);
 
-  // Subtle corner label pill
-  const labelY = seat === 0 ? y + 17 : y + w - 13;
+  if (!isActivePlayer) {
+    // Classic muted ornamental 4-socket motif on unused corners so board feels authentic
+    const cx = x + w / 2;
+    const cy = y + w / 2;
+    svgEl('circle', {
+      cx,
+      cy,
+      r: 52,
+      fill: 'none',
+      stroke: m.main,
+      'stroke-width': 2.2,
+      'stroke-dasharray': '7 6',
+      opacity: '0.28',
+    }, g);
+    const decoOffsets = [[-32, -32], [32, -32], [-32, 32], [32, 32]];
+    for (const [dx, dy] of decoOffsets) {
+      svgEl('circle', {
+        cx: cx + dx,
+        cy: cy + dy,
+        r: 14,
+        fill: m.soft,
+        stroke: m.main,
+        'stroke-width': 1.8,
+        opacity: '0.45',
+      }, g);
+    }
+    svgEl('polygon', {
+      points: starPoints(cx, cy, 18, 8, 4),
+      fill: m.main,
+      opacity: '0.28',
+    }, g);
+    return;
+  }
+
+  // Player banner label integrated cleanly inside yard border
+  const labelY = seat === 0 ? y + 16 : y + w - 15;
   const label = svgEl('text', {
     class: `ld-yard-label p${seat}`,
     x: x + w / 2,
     y: labelY,
     'text-anchor': 'middle',
     'dominant-baseline': 'central',
+    fill: m.ink,
   }, g);
-  label.textContent = (player?.name || `P${seat + 1}`).slice(0, 12);
+  label.textContent = (player?.name || `P${seat + 1}`).toUpperCase().slice(0, 14);
 
-  // Recessed token pads
+  // Recessed circular token sockets with crisp colored ring
   const pads = count === 2 ? YARD_PADS_2[seat] : YARD_PADS_4[seat];
   for (const [pr, pc] of pads) {
+    const px = pc * CELL;
+    const py = pr * CELL;
     svgEl('circle', {
-      class: `ld-yard-pad p${seat}`,
-      cx: pc * CELL,
-      cy: pr * CELL,
-      r: 20,
+      cx: px,
+      cy: py,
+      r: 23,
+      fill: m.soft,
+      stroke: m.main,
+      'stroke-width': 3,
+      opacity: '0.96',
     }, g);
     svgEl('circle', {
-      class: `ld-yard-pad-inner p${seat}`,
-      cx: pc * CELL,
-      cy: pr * CELL,
-      r: 14,
+      cx: px,
+      cy: py,
+      r: 16.5,
+      fill: 'url(#ld-socket-grad)',
+      stroke: m.rim,
+      'stroke-width': 1.6,
+    }, g);
+    // Subtle inner rim highlight
+    svgEl('path', {
+      d: `M ${px - 10} ${py - 7} A 13 13 0 0 1 ${px + 10} ${py - 7}`,
+      fill: 'none',
+      stroke: '#FFFFFF',
+      'stroke-width': 1.8,
+      'stroke-linecap': 'round',
+      opacity: '0.7',
     }, g);
   }
 }
@@ -390,66 +785,113 @@ function drawTrackBoard(svg, state, ctx) {
   const count = state.tokensPerPlayer || 4;
   const p0 = getPlayer(ctx, 0);
   const p1 = getPlayer(ctx, 1);
+  const [c0, c1] = getColors(state);
+  const [fTopLeft, fBotRight] = getFillerColors([c0, c1]);
+  const m0 = COLOR_META[c0];
+  const m1 = COLOR_META[c1];
+  const mfL = COLOR_META[fTopLeft];
+  const mfR = COLOR_META[fBotRight];
 
-  // Outer warm frame
+  buildDefs(svg);
+
+  // Outer warm board bezel
   svgEl('rect', {
     class: 'ld-frame',
     x: 0,
     y: 0,
     width: BOARD_SIZE,
     height: BOARD_SIZE,
+    rx: 22,
+  }, svg);
+
+  // Crisp inner track bed
+  svgEl('rect', {
+    class: 'ld-bed',
+    x: 6,
+    y: 6,
+    width: BOARD_SIZE - 12,
+    height: BOARD_SIZE - 12,
     rx: 18,
   }, svg);
 
-  // 4 Corner Yards
+  // 4 Corner Yards (full balanced classic board!)
   const yardsGroup = svgEl('g', { class: 'ld-yards' }, svg);
-  drawCornerYard(yardsGroup, -1, 0, 0, false, count, null); // Top-left neutral
-  drawCornerYard(yardsGroup, 1, 0, 9, true, count, p1);     // Top-right Teal (Seat 1)
-  drawCornerYard(yardsGroup, 0, 9, 0, true, count, p0);     // Bottom-left Coral (Seat 0)
-  drawCornerYard(yardsGroup, -1, 9, 9, false, count, null); // Bottom-right neutral
+  drawCornerYard(yardsGroup, { seat: -1, rowStart: 0, colStart: 0, colorKey: fTopLeft, isActivePlayer: false, count, player: null });
+  drawCornerYard(yardsGroup, { seat: 1, rowStart: 0, colStart: 9, colorKey: c1, isActivePlayer: true, count, player: p1 });
+  drawCornerYard(yardsGroup, { seat: 0, rowStart: 9, colStart: 0, colorKey: c0, isActivePlayer: true, count, player: p0 });
+  drawCornerYard(yardsGroup, { seat: -1, rowStart: 9, colStart: 9, colorKey: fBotRight, isActivePlayer: false, count, player: null });
 
-  // Neutral left & right home lanes (visual symmetry)
   const cellsGroup = svgEl('g', { class: 'ld-cells' }, svg);
+
+  // Subtle decorative left & right inert home lanes matching filler corners
   for (let c = 1; c <= 5; c += 1) {
     svgEl('rect', {
       class: 'ld-cell is-inert-lane',
-      x: c * CELL + 1,
-      y: 7 * CELL + 1,
-      width: CELL - 2,
-      height: CELL - 2,
-      rx: 5,
+      x: c * CELL + 2.2,
+      y: 7 * CELL + 2.2,
+      width: CELL - 4.4,
+      height: CELL - 4.4,
+      rx: 7,
+      fill: mfL.soft,
+      stroke: mfL.rim,
+      opacity: '0.52',
     }, cellsGroup);
   }
   for (let c = 9; c <= 13; c += 1) {
     svgEl('rect', {
       class: 'ld-cell is-inert-lane',
-      x: c * CELL + 1,
-      y: 7 * CELL + 1,
-      width: CELL - 2,
-      height: CELL - 2,
-      rx: 5,
+      x: c * CELL + 2.2,
+      y: 7 * CELL + 2.2,
+      width: CELL - 4.4,
+      height: CELL - 4.4,
+      rx: 7,
+      fill: mfR.soft,
+      stroke: mfR.rim,
+      opacity: '0.52',
     }, cellsGroup);
   }
 
   // Colored home stretches (Seat 0 bottom, Seat 1 top)
   HOME_STRETCH_COORDS.forEach((coords, seat) => {
+    const colorKey = seat === 0 ? c0 : c1;
+    const m = seat === 0 ? m0 : m1;
     coords.forEach(([r, c], idx) => {
       const cx = (c + 0.5) * CELL;
       const cy = (r + 0.5) * CELL;
       svgEl('rect', {
         class: `ld-cell is-stretch p${seat}`,
-        x: c * CELL + 1,
-        y: r * CELL + 1,
-        width: CELL - 2,
-        height: CELL - 2,
-        rx: 5,
+        x: c * CELL + 2,
+        y: r * CELL + 2,
+        width: CELL - 4,
+        height: CELL - 4,
+        rx: 7,
+        fill: `url(#ld-lane-${colorKey})`,
+        stroke: m.dark,
+        'stroke-width': 1.15,
+        filter: 'url(#ld-tile-shadow)',
       }, cellsGroup);
-      // Small directional chevron pointing toward home triangle
+
+      // Glossy top sheen inside colored home lane tile
+      svgEl('rect', {
+        x: c * CELL + 4,
+        y: r * CELL + 4,
+        width: CELL - 8,
+        height: 11,
+        rx: 4,
+        fill: '#FFFFFF',
+        opacity: '0.24',
+      }, cellsGroup);
+
+      // Directional chevron pointing toward home center
       const dir = seat === 0 ? -1 : 1;
       svgEl('path', {
-        class: `ld-stretch-arrow p${seat}`,
-        d: `M ${cx - 6} ${cy - 2 * dir} L ${cx} ${cy + 4 * dir} L ${cx + 6} ${cy - 2 * dir}`,
-        opacity: 0.45 + idx * 0.1,
+        d: `M ${cx - 6.5} ${cy - 2.5 * dir} L ${cx} ${cy + 4.5 * dir} L ${cx + 6.5} ${cy - 2.5 * dir}`,
+        fill: 'none',
+        stroke: m.ink,
+        'stroke-width': 2.5,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        opacity: (0.48 + idx * 0.12).toFixed(2),
       }, cellsGroup);
     });
   });
@@ -464,47 +906,80 @@ function drawTrackBoard(svg, state, ctx) {
     const cx = x + CELL / 2;
     const cy = y + CELL / 2;
 
-    let cls = 'ld-cell';
-    if (isStart0) cls += ' is-start p0';
-    else if (isStart1) cls += ' is-start p1';
-    else if (isSafe) cls += ' is-safe';
+    if (isStart0 || isStart1) {
+      const m = isStart0 ? m0 : m1;
+      const ck = isStart0 ? c0 : c1;
+      svgEl('rect', {
+        class: `ld-cell is-start p${isStart0 ? 0 : 1}`,
+        x: x + 2,
+        y: y + 2,
+        width: CELL - 4,
+        height: CELL - 4,
+        rx: 8,
+        fill: `url(#ld-yard-${ck})`,
+        stroke: m.deep,
+        'stroke-width': 1.4,
+        filter: 'url(#ld-tile-shadow)',
+      }, cellsGroup);
+      svgEl('polygon', {
+        points: starPoints(cx, cy, 12.2, 5.4, 5),
+        fill: m.ink,
+        opacity: '0.94',
+      }, cellsGroup);
+      return;
+    }
 
     svgEl('rect', {
-      class: cls,
-      x: x + 1,
-      y: y + 1,
-      width: CELL - 2,
-      height: CELL - 2,
-      rx: 5,
+      class: `ld-cell${isSafe ? ' is-safe' : ''}`,
+      x: x + 2,
+      y: y + 2,
+      width: CELL - 4,
+      height: CELL - 4,
+      rx: 7,
+      filter: 'url(#ld-tile-shadow)',
     }, cellsGroup);
 
-    // Entry arrows on home-turn squares
+    // Home-stretch turn entry arrow indicators
     if (gIdx === 50) {
       svgEl('path', {
-        class: 'ld-entry-arrow p0',
-        d: `M ${cx - 7} ${cy + 3} L ${cx} ${cy - 5} L ${cx + 7} ${cy + 3}`,
+        d: `M ${cx - 7.5} ${cy + 3.5} L ${cx} ${cy - 5.5} L ${cx + 7.5} ${cy + 3.5}`,
+        fill: 'none',
+        stroke: m0.main,
+        'stroke-width': 3.2,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
       }, cellsGroup);
     } else if (gIdx === 24) {
       svgEl('path', {
-        class: 'ld-entry-arrow p1',
-        d: `M ${cx - 7} ${cy - 3} L ${cx} ${cy + 5} L ${cx + 7} ${cy - 3}`,
+        d: `M ${cx - 7.5} ${cy - 3.5} L ${cx} ${cy + 5.5} L ${cx + 7.5} ${cy - 3.5}`,
+        fill: 'none',
+        stroke: m1.main,
+        'stroke-width': 3.2,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
       }, cellsGroup);
     }
 
-    if (isStart0 || isStart1) {
-      svgEl('polygon', {
-        class: `ld-star is-on-start p${isStart0 ? 0 : 1}`,
-        points: starPoints(cx, cy, 12.5, 5.6),
+    if (isSafe) {
+      svgEl('circle', {
+        cx,
+        cy,
+        r: 13.5,
+        fill: 'rgba(232, 169, 32, 0.14)',
+        stroke: 'rgba(217, 155, 38, 0.45)',
+        'stroke-width': 1.2,
       }, cellsGroup);
-    } else if (isSafe) {
       svgEl('polygon', {
-        class: 'ld-star',
-        points: starPoints(cx, cy, 11.5, 5),
+        points: starPoints(cx, cy, 10.6, 4.7, 5),
+        fill: 'url(#ld-gold-grad)',
+        stroke: '#9A6306',
+        'stroke-width': 0.9,
+        'stroke-linejoin': 'round',
       }, cellsGroup);
     }
   });
 
-  // Central 3x3 Home Triangles
+  // Central 3x3 Lush Home Triangles
   const centerGroup = svgEl('g', { class: 'ld-center' }, svg);
   const left = 6 * CELL;
   const top = 6 * CELL;
@@ -514,44 +989,175 @@ function drawTrackBoard(svg, state, ctx) {
 
   svgEl('rect', {
     class: 'ld-center-frame',
-    x: left,
-    y: top,
-    width: 3 * CELL,
-    height: 3 * CELL,
-    rx: 6,
+    x: left + 1,
+    y: top + 1,
+    width: 3 * CELL - 2,
+    height: 3 * CELL - 2,
+    rx: 8,
   }, centerGroup);
 
-  // Neutral left & right triangles
+  // Neutral filler left & right triangles matching unused corners
   svgEl('polygon', {
-    class: 'ld-tri is-neutral',
-    points: `${left},${top} ${mid},${mid} ${left},${bottom}`,
+    class: 'ld-tri is-filler',
+    points: `${left + 1},${top + 1} ${mid},${mid} ${left + 1},${bottom - 1}`,
+    fill: mfL.main,
+    opacity: '0.32',
   }, centerGroup);
   svgEl('polygon', {
-    class: 'ld-tri is-neutral',
-    points: `${right},${top} ${mid},${mid} ${right},${bottom}`,
+    class: 'ld-tri is-filler',
+    points: `${right - 1},${top + 1} ${mid},${mid} ${right - 1},${bottom - 1}`,
+    fill: mfR.main,
+    opacity: '0.32',
   }, centerGroup);
-  // Teal top triangle (Seat 1)
+
+  // Active top (Seat 1) & bottom (Seat 0) triangles
   svgEl('polygon', {
     class: 'ld-tri p1',
-    points: `${left},${top} ${right},${top} ${mid},${mid}`,
+    points: `${left + 1},${top + 1} ${right - 1},${top + 1} ${mid},${mid}`,
+    fill: `url(#ld-tri-${c1})`,
   }, centerGroup);
-  // Coral bottom triangle (Seat 0)
   svgEl('polygon', {
     class: 'ld-tri p0',
-    points: `${left},${bottom} ${right},${bottom} ${mid},${mid}`,
+    points: `${left + 1},${bottom - 1} ${right - 1},${bottom - 1} ${mid},${mid}`,
+    fill: `url(#ld-tri-${c0})`,
   }, centerGroup);
 
-  // Center jewel badge
+  // Crisp gold/ivory center cross dividers
+  svgEl('line', { x1: left + 1, y1: top + 1, x2: right - 1, y2: bottom - 1, stroke: '#FFFFFF', 'stroke-width': 2.2, opacity: '0.92' }, centerGroup);
+  svgEl('line', { x1: right - 1, y1: top + 1, x2: left + 1, y2: bottom - 1, stroke: '#FFFFFF', 'stroke-width': 2.2, opacity: '0.92' }, centerGroup);
+
+  // Ornate central crown/star jewel medallion
   svgEl('circle', {
-    class: 'ld-center-medallion',
     cx: mid,
     cy: mid,
-    r: 15,
+    r: 17,
+    fill: 'url(#ld-jewel-grad)',
+    stroke: '#D99B26',
+    'stroke-width': 2.6,
+    filter: 'url(#ld-med-shadow)',
   }, centerGroup);
   svgEl('polygon', {
-    class: 'ld-center-star',
-    points: starPoints(mid, mid, 9.5, 4.2),
+    points: starPoints(mid, mid, 10.5, 4.8, 8),
+    fill: 'url(#ld-gold-grad)',
   }, centerGroup);
+  svgEl('circle', { cx: mid, cy: mid, r: 3, fill: '#FFFDF7' }, centerGroup);
+}
+
+// Create a sculpted 3D upright Ludo pawn SVG (glossy enamel pin with crown dome & contact shadow)
+function createPersistentToken(seat, idx, colorKey) {
+  const g = svgEl('g', {
+    class: `ld-token p${seat}`,
+    'data-seat': String(seat),
+    'data-tidx': String(idx),
+  });
+
+  const inner = svgEl('g', { class: 'ld-token-inner' }, g);
+
+  // Animated movable beacon halo underneath pawn foot
+  const halo = svgEl('ellipse', {
+    class: `ld-token-halo p${seat} is-hidden`,
+    cx: 0,
+    cy: 7.5,
+    rx: 15,
+    ry: 7.8,
+  }, inner);
+
+  // Subtle dashed ring for last-moved pawn
+  const lastRing = svgEl('ellipse', {
+    class: `ld-token-last-ring p${seat} is-hidden`,
+    cx: 0,
+    cy: 7.5,
+    rx: 13.5,
+    ry: 7,
+  }, inner);
+
+  // Ground contact shadow
+  svgEl('ellipse', {
+    class: 'ld-token-shadow',
+    cx: 0,
+    cy: 8.8,
+    rx: 11.2,
+    ry: 5.2,
+  }, inner);
+
+  // Sculpted flared base plate
+  const baseLip = svgEl('ellipse', {
+    class: 'ld-pawn-base',
+    cx: 0,
+    cy: 6.2,
+    rx: 10.6,
+    ry: 4.8,
+    fill: `url(#ld-pawn-base-${colorKey})`,
+    stroke: '#FFFFFF',
+    'stroke-width': 1.9,
+  }, inner);
+
+  // Sculpted conical enamel body (classic Ludo chess-pin silhouette)
+  const torso = svgEl('path', {
+    class: 'ld-pawn-body',
+    d: 'M -9.2 5.4 C -8.6 -1.5, -5.2 -4.8, -4.1 -9.5 L 4.1 -9.5 C 5.2 -4.8, 8.6 -1.5, 9.2 5.4 C 9.4 7.7, 5.2 9.1, 0 9.1 C -5.2 9.1, -9.4 7.7, -9.2 5.4 Z',
+    fill: `url(#ld-pawn-body-${colorKey})`,
+    stroke: '#FFFFFF',
+    'stroke-width': 1.7,
+    'stroke-linejoin': 'round',
+  }, inner);
+
+  // Left-side glossy body reflection
+  svgEl('path', {
+    d: 'M -6.3 4.2 C -6.1 -0.5, -4 -3.2, -3.1 -7.2',
+    fill: 'none',
+    stroke: '#FFFFFF',
+    'stroke-width': 2.2,
+    'stroke-linecap': 'round',
+    opacity: '0.45',
+  }, inner);
+
+  // Subtle neck collar ring
+  svgEl('ellipse', {
+    cx: 0,
+    cy: -8.6,
+    rx: 4.8,
+    ry: 1.9,
+    fill: '#FFFFFF',
+    opacity: '0.88',
+  }, inner);
+
+  // Round glossy dome head
+  const head = svgEl('circle', {
+    class: 'ld-pawn-head',
+    cx: 0,
+    cy: -13.8,
+    r: 7.4,
+    fill: `url(#ld-pawn-head-${colorKey})`,
+    stroke: '#FFFFFF',
+    'stroke-width': 1.8,
+  }, inner);
+
+  // Specular bubble highlight on dome
+  svgEl('ellipse', {
+    cx: -2.4,
+    cy: -16.4,
+    rx: 2.5,
+    ry: 1.45,
+    fill: '#FFFFFF',
+    opacity: '0.82',
+    transform: 'rotate(-28 -2.4 -16.4)',
+  }, inner);
+
+  // Home crown sparkle (shown once pawn lands in center home!)
+  const crown = svgEl('polygon', {
+    class: 'ld-pawn-crown is-hidden',
+    points: starPoints(0, -13.8, 4.2, 1.9, 5),
+    fill: '#FFF6C2',
+    stroke: '#A06D00',
+    'stroke-width': 0.5,
+  }, inner);
+
+  inner.addEventListener('animationend', () => {
+    inner.classList.remove('is-hopping', 'is-home-pop');
+  });
+
+  return { g, inner, halo, lastRing, baseLip, torso, head, crown, seat, idx };
 }
 
 function drawDestinationPreview(tokenIdx) {
@@ -566,26 +1172,44 @@ function drawDestinationPreview(tokenIdx) {
   const dice = currentState.dice;
   const toPos = fromPos === -1 ? 0 : fromPos + dice;
   const count = currentState.tokensPerPlayer || 4;
-  const target = getTokenCenter(seat, tokenIdx, toPos, count);
+  const [c0, c1] = getColors(currentState);
+  const m = COLOR_META[seat === 0 ? c0 : c1];
 
+  // Subtle breadcrumb path dots along intermediate steps
+  if (fromPos >= 0) {
+    for (let step = fromPos + 1; step < toPos; step += 1) {
+      const mid = getTokenCenter(seat, tokenIdx, step, count);
+      svgEl('circle', {
+        class: 'ld-preview-crumb',
+        cx: mid.x,
+        cy: mid.y,
+        r: 4,
+        fill: m.main,
+      }, previewLayer);
+    }
+  }
+
+  const target = getTokenCenter(seat, tokenIdx, toPos, count);
   const gIdx = getGlobalIndex(seat, toPos);
   const opp = seat === 0 ? 1 : 0;
   const wouldCapture = gIdx !== null && !SAFE_SET.has(gIdx) &&
     currentState.tokens[opp]?.some((p) => p >= 0 && p < HOME_STRETCH_START && getGlobalIndex(opp, p) === gIdx);
 
   svgEl('circle', {
-    class: `ld-preview-ring p${seat}${wouldCapture ? ' is-capture' : ''}`,
+    class: `ld-preview-ring${wouldCapture ? ' is-capture' : ''}`,
     cx: target.x,
     cy: target.y,
-    r: wouldCapture ? 18 : 15,
+    r: wouldCapture ? 19 : 15,
+    stroke: wouldCapture ? '#E11D48' : m.main,
   }, previewLayer);
 
   if (wouldCapture) {
     svgEl('circle', {
-      class: 'ld-preview-dot is-capture',
+      class: 'ld-preview-dot',
       cx: target.x,
       cy: target.y,
       r: 5,
+      fill: '#E11D48',
     }, previewLayer);
   }
 }
@@ -594,13 +1218,15 @@ function clearDestinationPreview() {
   if (previewLayer) previewLayer.innerHTML = '';
 }
 
-function spawnBoardBurst(x, y, kind, seat) {
+function spawnBoardBurst(x, y, kind, colorKey) {
   if (!fxLayer) return;
+  const color = kind === 'capture' ? '#E11D48' : kind === 'home' ? '#EAB308' : (COLOR_META[colorKey]?.main || '#EAB308');
   const ring = svgEl('circle', {
-    class: `ld-fx-ring is-${kind} p${seat}`,
+    class: `ld-fx-ring is-${kind}`,
     cx: x.toFixed(1),
     cy: y.toFixed(1),
     r: kind === 'capture' ? '12' : '10',
+    stroke: color,
   }, fxLayer);
   const cleanup = () => {
     if (ring.parentNode) ring.parentNode.removeChild(ring);
@@ -609,85 +1235,12 @@ function spawnBoardBurst(x, y, kind, seat) {
   setTimeout(cleanup, 750);
 }
 
-function createPersistentToken(seat, idx) {
-  const r = 13.5;
-  const g = svgEl('g', {
-    class: `ld-token p${seat}`,
-    'data-seat': String(seat),
-    'data-tidx': String(idx),
-  });
-
-  const inner = svgEl('g', { class: 'ld-token-inner' }, g);
-
-  const halo = svgEl('circle', {
-    class: `ld-token-halo p${seat} is-hidden`,
-    cx: 0,
-    cy: 0,
-    r: r + 5,
-  }, inner);
-
-  const lastRing = svgEl('circle', {
-    class: `ld-token-last-ring p${seat} is-hidden`,
-    cx: 0,
-    cy: 0,
-    r: r + 3.5,
-  }, inner);
-
-  // Soft ground shadow
-  svgEl('ellipse', {
-    class: 'ld-token-shadow',
-    cx: 0,
-    cy: 3.5,
-    rx: r - 0.5,
-    ry: r - 2,
-  }, inner);
-
-  // Token outer body
-  svgEl('circle', {
-    class: `ld-token-body p${seat}`,
-    cx: 0,
-    cy: 0,
-    r,
-  }, inner);
-
-  // Inner crisp collar
-  svgEl('circle', {
-    class: 'ld-token-collar',
-    cx: 0,
-    cy: -0.5,
-    r: r - 4.2,
-  }, inner);
-
-  // Center glossy bead
-  svgEl('circle', {
-    class: `ld-token-core p${seat}`,
-    cx: 0,
-    cy: -0.5,
-    r: r - 6.8,
-  }, inner);
-
-  // Specular shine
-  svgEl('ellipse', {
-    class: 'ld-token-shine',
-    cx: -3.5,
-    cy: -4.2,
-    rx: 3.2,
-    ry: 1.9,
-    transform: 'rotate(-28 -3.5 -4.2)',
-  }, inner);
-
-  inner.addEventListener('animationend', () => {
-    inner.classList.remove('is-hopping', 'is-home-pop');
-  });
-
-  return { g, inner, halo, lastRing, seat, idx, lastPos: null };
-}
-
 function ensurePersistentBoard(state, ctx) {
   const count = state.tokensPerPlayer || 4;
+  const [c0, c1] = getColors(state);
   const p0Name = getPlayer(ctx, 0).name;
   const p1Name = getPlayer(ctx, 1).name;
-  const sig = `${count}:${p0Name}:${p1Name}`;
+  const sig = `${count}:${c0}:${c1}:${p0Name}:${p1Name}`;
   if (boardSvg && builtBoardSig === sig) return;
 
   builtBoardSig = sig;
@@ -702,14 +1255,14 @@ function ensurePersistentBoard(state, ctx) {
 
   drawTrackBoard(boardSvg, state, ctx);
 
-  // Destination preview & FX layers (above board, below tokens)
   previewLayer = svgEl('g', { class: 'ld-preview-layer' }, boardSvg);
   fxLayer = svgEl('g', { class: 'ld-fx-layer' }, boardSvg);
   tokensLayer = svgEl('g', { class: 'ld-tokens' }, boardSvg);
 
   for (let seat = 0; seat < 2; seat += 1) {
+    const ck = seat === 0 ? c0 : c1;
     for (let idx = 0; idx < count; idx += 1) {
-      const node = createPersistentToken(seat, idx);
+      const node = createPersistentToken(seat, idx, ck);
       tokensLayer.appendChild(node.g);
       tokenNodes.set(`${seat}:${idx}`, node);
     }
@@ -719,21 +1272,21 @@ function ensurePersistentBoard(state, ctx) {
   boardHost.appendChild(boardSvg);
 }
 
-function renderBoard(state, ctx) {
+function renderTokens(state, ctx, tokensOverride = null, { hopTarget = null, suppressMovable = false } = {}) {
   ensurePersistentBoard(state, ctx);
 
+  const tokensToDraw = tokensOverride || displayTokens || state.tokens;
   const mySeat = ctx?.mySeat ?? 0;
   const myTurn = state.status === 'playing' && state.turnSeat === mySeat;
-  const canMove = myTurn && state.phase === 'move';
+  const canMove = !suppressMovable && !isAnimatingMove && myTurn && state.phase === 'move';
   const movableSet = new Set(canMove ? (state.movableTokens || []) : []);
   const count = state.tokensPerPlayer || 4;
 
   boardSvg.setAttribute('class', `ld-svg${canMove ? ` is-moving turn-p${mySeat}` : ''}`);
 
-  // Group all tokens by rendered location key for clean stacking
   const groups = new Map();
   for (let seat = 0; seat < 2; seat += 1) {
-    const arr = state.tokens?.[seat] || [];
+    const arr = tokensToDraw?.[seat] || [];
     for (let idx = 0; idx < arr.length; idx += 1) {
       const pos = arr[idx];
       const pt = getTokenCenter(seat, idx, pos, count);
@@ -742,18 +1295,13 @@ function renderBoard(state, ctx) {
     }
   }
 
-  const posSig = JSON.stringify(state.tokens || []);
+  const posSig = JSON.stringify(tokensToDraw || []);
   const positionsChanged = lastPositionsKey !== '' && lastPositionsKey !== posSig;
   lastPositionsKey = posSig;
 
-  const moveEv = state.lastEvent?.type === 'move' ? state.lastEvent : null;
-  const moveFxKey = moveEv
-    ? `${moveEv.seat}:${moveEv.tokenIdx}:${moveEv.from}->${moveEv.to}:${(moveEv.captured || []).length}:${posSig}`
-    : '';
-  const isNewMoveFx = Boolean(moveFxKey && moveFxKey !== lastMoveFxKey && positionsChanged);
-  if (moveFxKey) lastMoveFxKey = moveFxKey;
-
-  const movableNodesToRaise = [];
+  const ev = state.lastEvent;
+  const moveEv = ev && (ev.type === 'move' || (ev.type === 'roll' && ev.autoMoved)) ? ev : null;
+  const sortList = [];
 
   for (const list of groups.values()) {
     const offsets = getStackOffsets(list.length);
@@ -763,15 +1311,12 @@ function renderBoard(state, ctx) {
 
       const off = offsets[i];
       const cx = item.x + off.dx;
-      const cy = item.y + off.dy;
+      const cy = item.y + off.dy - 2; // Slight lift so base sits cleanly inside tile
       const isHome = item.pos === HOME_POS;
-      const scale = isHome ? 0.72 : off.scale;
+      const scale = isHome ? 0.68 : off.scale;
       const isMovable = item.seat === mySeat && movableSet.has(item.idx);
-      const isLastMoved = Boolean(
-        moveEv && moveEv.seat === item.seat && moveEv.tokenIdx === item.idx
-      );
-      const posMoved = node.lastPos !== null && node.lastPos !== item.pos;
-      node.lastPos = item.pos;
+      const isLastMoved = Boolean(moveEv && moveEv.seat === item.seat && moveEv.tokenIdx === item.idx);
+      const isHop = Boolean(hopTarget && hopTarget.seat === item.seat && hopTarget.tokenIdx === item.idx);
 
       node.g.setAttribute(
         'class',
@@ -786,10 +1331,9 @@ function renderBoard(state, ctx) {
         node.g.setAttribute(
           'aria-label',
           item.pos === -1
-            ? `Bring token ${item.idx + 1} out onto the board`
-            : `Move token ${item.idx + 1} by ${state.dice}`
+            ? `Bring pawn ${item.idx + 1} onto the board`
+            : `Move pawn ${item.idx + 1} by ${state.dice}`
         );
-        movableNodesToRaise.push(node.g);
       } else {
         node.g.removeAttribute('role');
         node.g.removeAttribute('tabindex');
@@ -798,110 +1342,286 @@ function renderBoard(state, ctx) {
       }
 
       node.halo.classList.toggle('is-hidden', !isMovable);
-      node.lastRing.classList.toggle('is-hidden', !(isLastMoved && !isMovable));
+      node.lastRing.classList.toggle('is-hidden', !(isLastMoved && !isMovable && !isAnimatingMove));
+      node.crown.classList.toggle('is-hidden', !isHome);
 
-      if (posMoved) {
+      if (isHop) {
         node.inner.classList.remove('is-hopping', 'is-home-pop');
         void node.inner.getBoundingClientRect();
         node.inner.classList.add(isHome ? 'is-home-pop' : 'is-hopping');
       }
 
-      if (isNewMoveFx && isLastMoved) {
-        if (moveEv.captured?.length) {
-          spawnBoardBurst(item.x, item.y, 'capture', item.seat);
-        } else if (moveEv.reachedHome) {
-          spawnBoardBurst(item.x, item.y, 'home', item.seat);
-        }
-      }
+      sortList.push({ g: node.g, y: cy, boost: isMovable || isHop ? 1000 : 0 });
     });
   }
 
-  // Keep movable tokens on top for effortless tapping (only raise when not actively moving)
-  if (!positionsChanged && movableNodesToRaise.length) {
-    for (const g of movableNodesToRaise) {
-      tokensLayer.appendChild(g);
+  // Painter's order: pawns lower on the board & active/movable pawns sit in front
+  if (!positionsChanged || hopTarget || !isAnimatingMove) {
+    sortList.sort((a, b) => (a.y + a.boost) - (b.y + b.boost));
+    for (const item of sortList) {
+      tokensLayer.appendChild(item.g);
     }
   }
 }
 
-function renderDock(state, ctx) {
+// Build authentic 3D CSS dice cube HTML (6 faces, opposite sum = 7)
+function buildCubeFaceHtml(faceNum, faceClass) {
+  const pips = FACE_PIPS[faceNum] || [];
+  const pipDots = pips.map((pos) => `<span class="ld-pip pos-${pos}"></span>`).join('');
+  return `<div class="ld-cube-face ${faceClass}" data-face="${faceNum}">${pipDots}</div>`;
+}
+
+function buildDiceCubeHtml() {
+  return `
+    <div class="ld-cube-stage">
+      <div class="ld-dice-glow" aria-hidden="true"></div>
+      <div class="ld-cube-shadow" aria-hidden="true"></div>
+      <div class="ld-cube" aria-hidden="true">
+        ${buildCubeFaceHtml(1, 'face-1')}
+        ${buildCubeFaceHtml(6, 'face-6')}
+        ${buildCubeFaceHtml(3, 'face-3')}
+        ${buildCubeFaceHtml(4, 'face-4')}
+        ${buildCubeFaceHtml(2, 'face-2')}
+        ${buildCubeFaceHtml(5, 'face-5')}
+      </div>
+    </div>
+  `;
+}
+
+function setCubeFace(value, { instant = false } = {}) {
+  if (!cubeEl) return;
+  const v = value >= 1 && value <= 6 ? value : 6;
+  const rot = FACE_ROTATIONS[v];
+  // Slight charming isometric resting angle so thickness always feels real
+  const tiltX = rot.x - 8;
+  const tiltY = rot.y + 10;
+  if (instant) {
+    cubeEl.style.transition = 'none';
+    cubeEl.style.transform = `rotateX(${tiltX}deg) rotateY(${tiltY}deg)`;
+    void cubeEl.offsetWidth;
+    cubeEl.style.transition = '';
+  } else {
+    cubeEl.style.transform = `rotateX(${tiltX}deg) rotateY(${tiltY}deg)`;
+  }
+  displayDice = v;
+}
+
+function playDiceRattle(ctx, isSix = false) {
+  if (!ctx?.audio) return;
+  // Crisp playful wooden dice clatter during tumble
+  const delays = [0, 75, 155, 240];
+  delays.forEach((d, i) => {
+    schedule(() => {
+      if (i % 2 === 0) ctx.audio?.tick?.();
+      else ctx.audio?.click?.();
+    }, d);
+  });
+  schedule(() => {
+    if (isSix) ctx.audio?.turnPing?.();
+    else ctx.audio?.drop?.();
+  }, 540);
+}
+
+function animateDiceRoll(targetFace, ctx, onSettled = null) {
+  if (!cubeEl) {
+    if (onSettled) onSettled();
+    return;
+  }
+  const v = targetFace >= 1 && targetFace <= 6 ? targetFace : 6;
+  const rot = FACE_ROTATIONS[v];
+  rollToggle = !rollToggle;
+
+  const isSix = v === 6;
+  playDiceRattle(ctx, isSix);
+
+  // Use two alternating keyframe animations so back-to-back rolls always restart cleanly
+  const animCls = rollToggle ? 'is-tumbling-a' : 'is-tumbling-b';
+  cubeEl.classList.remove('is-tumbling-a', 'is-tumbling-b', 'is-six-land');
+  cubeShadowEl?.classList.remove('is-airborne');
+  diceGlowEl?.classList.remove('is-burst');
+  void cubeEl.offsetWidth;
+
+  // Set CSS custom end angles for the keyframe landing
+  cubeEl.style.setProperty('--end-x', `${rot.x - 8}deg`);
+  cubeEl.style.setProperty('--end-y', `${rot.y + 10}deg`);
+  cubeEl.classList.add(animCls);
+  cubeShadowEl?.classList.add('is-airborne');
+
+  schedule(() => {
+    cubeEl?.classList.remove('is-tumbling-a', 'is-tumbling-b');
+    cubeShadowEl?.classList.remove('is-airborne');
+    setCubeFace(v, { instant: true });
+    if (isSix) {
+      diceGlowEl?.classList.add('is-burst');
+      cubeEl?.classList.add('is-six-land');
+      ctx?.haptics?.([16, 22, 26]);
+    }
+    if (onSettled) onSettled();
+  }, 600);
+}
+
+function ensureDockStructure() {
+  if (!dockEl || dockEl.querySelector('.ld-dock-card')) return;
+  dockEl.innerHTML = `
+    <div class="ld-dock-card">
+      <button type="button" class="ld-dice-btn" data-action="roll" aria-label="Roll dice">
+        ${buildDiceCubeHtml()}
+      </button>
+      <div class="ld-dock-copy">
+        <div class="ld-dock-title"></div>
+        <div class="ld-dock-sub"></div>
+      </div>
+      <button type="button" class="ld-roll-cta" data-action="roll">Roll Dice</button>
+    </div>
+  `;
+  cubeEl = dockEl.querySelector('.ld-cube');
+  cubeShadowEl = dockEl.querySelector('.ld-cube-shadow');
+  diceGlowEl = dockEl.querySelector('.ld-dice-glow');
+}
+
+function renderDock(state, ctx, { lockRoll = false, customTitle = null, customSub = null } = {}) {
+  ensureDockStructure();
+  const card = dockEl.querySelector('.ld-dock-card');
+  const diceBtn = dockEl.querySelector('.ld-dice-btn');
+  const titleEl = dockEl.querySelector('.ld-dock-title');
+  const subEl = dockEl.querySelector('.ld-dock-sub');
+  const rollBtn = dockEl.querySelector('.ld-roll-cta');
+
   const mySeat = ctx?.mySeat ?? 0;
   const playing = state.status === 'playing';
   const myTurn = playing && state.turnSeat === mySeat;
-  const canRoll = myTurn && state.phase === 'roll';
-  const canMove = myTurn && state.phase === 'move';
-  const displayDie = state.dice ?? state.lastDice ?? 6;
+  const canRoll = !lockRoll && !isAnimatingMove && myTurn && state.phase === 'roll';
+  const canMove = !isAnimatingMove && myTurn && state.phase === 'move';
   const turnSeat = playing ? state.turnSeat : state.winnerSeat ?? 0;
   const activePlayer = getPlayer(ctx, turnSeat);
 
-  let title = '';
-  let sub = '';
-  if (!playing) {
-    title = state.winnerSeat === mySeat ? 'You won!' : `${activePlayer.name} wins!`;
-    sub = 'Every token made it home';
-  } else if (canRoll) {
-    title = state.consecutiveSixes > 0 ? 'Bonus roll!' : 'Your turn to roll';
-    sub = state.consecutiveSixes === 2
-      ? 'Careful — a 3rd six forfeits your turn!'
-      : 'Tap the die to roll';
-  } else if (canMove) {
-    title = `You rolled a ${state.dice}`;
-    const n = state.movableTokens?.length || 0;
-    sub = n === 1
-      ? 'Tap your glowing token to move'
-      : `Choose 1 of ${n} glowing tokens`;
-  } else {
-    title = state.phase === 'move'
-      ? `${activePlayer.name} rolled a ${state.dice}`
-      : `${activePlayer.name}’s roll`;
-    sub = state.phase === 'move' ? 'Choosing a token…' : 'Waiting for partner to roll…';
+  let title = customTitle;
+  let sub = customSub;
+
+  if (!title) {
+    if (!playing) {
+      title = state.winnerSeat === mySeat ? 'You won!' : `${activePlayer.name} wins!`;
+      sub = 'Every pawn made it home';
+    } else if (isAnimatingMove) {
+      title = activePlayer.seat === mySeat ? 'Moving your pawn…' : `${activePlayer.name} moving…`;
+      sub = `Rolled ${state.lastDice ?? displayDice}`;
+    } else if (canRoll) {
+      title = state.consecutiveSixes > 0 ? 'Bonus roll!' : 'Your turn!';
+      sub = state.consecutiveSixes === 2
+        ? 'Careful — a 3rd six forfeits!'
+        : 'Tap the 3D die or button to roll';
+    } else if (canMove) {
+      const n = state.movableTokens?.length || 0;
+      title = `Rolled a ${state.dice}!`;
+      sub = n === 1
+        ? 'Tap your glowing pawn'
+        : `Choose 1 of ${n} glowing pawns`;
+    } else {
+      title = state.phase === 'move'
+        ? `${activePlayer.name} rolled ${state.dice}`
+        : `${activePlayer.name}’s turn`;
+      sub = state.phase === 'move' ? 'Choosing a pawn…' : 'Waiting for partner to roll…';
+    }
   }
 
   const sixPips = playing && state.consecutiveSixes > 0
     ? `<span class="ld-six-streak" title="Consecutive sixes">${'6'.repeat(state.consecutiveSixes)}</span>`
     : '';
 
-  dockEl.innerHTML = `
-    <div class="ld-dock-card p${turnSeat}${canRoll ? ' is-ready' : ''}">
-      <button
-        type="button"
-        class="ld-dice-btn p${turnSeat}${canRoll ? ' is-rollable' : ''}"
-        data-action="roll"
-        ${canRoll ? '' : 'disabled'}
-        aria-label="${canRoll ? 'Roll dice' : `Dice showing ${displayDie}`}"
-      >
-        <span class="ld-die-face">${buildDieSvg(displayDie)}</span>
-      </button>
-      <div class="ld-dock-copy">
-        <div class="ld-dock-title">${escapeHtml(title)}${sixPips}</div>
-        <div class="ld-dock-sub">${escapeHtml(sub)}</div>
-      </div>
-      <button
-        type="button"
-        class="ld-roll-cta p${turnSeat}${canRoll ? '' : ' is-hidden'}"
-        data-action="roll"
-        ${canRoll ? '' : 'disabled'}
-      >
-        Roll
-      </button>
-    </div>
-  `;
+  card.className = `ld-dock-card p${turnSeat}${canRoll ? ' is-ready' : ''}`;
+  diceBtn.className = `ld-dice-btn p${turnSeat}${canRoll ? ' is-rollable' : ''}`;
+  diceBtn.disabled = !canRoll;
+  diceBtn.setAttribute('aria-label', canRoll ? 'Roll dice' : `Dice showing ${state.dice ?? state.lastDice ?? displayDice}`);
+
+  titleEl.innerHTML = `${escapeHtml(title)}${sixPips}`;
+  subEl.textContent = sub || '';
+
+  rollBtn.className = `ld-roll-cta p${turnSeat}${canRoll ? '' : ' is-hidden'}`;
+  rollBtn.disabled = !canRoll;
+  rollBtn.textContent = state.consecutiveSixes > 0 ? 'Roll Again!' : 'Roll Dice';
 }
 
-function triggerDiceSpin() {
-  const dieFace = dockEl?.querySelector('.ld-die-face');
-  if (!dieFace) return;
-  dieFace.classList.remove('is-rolling');
-  void dieFace.offsetWidth;
-  dieFace.classList.add('is-rolling');
-  if (rollingTimer) clearTimeout(rollingTimer);
-  rollingTimer = setTimeout(() => {
-    dieFace.classList.remove('is-rolling');
-  }, 460);
+// Compute step-by-step hop sequence from fromPos to toPos
+function buildHopSteps(fromPos, toPos) {
+  if (fromPos === -1) return [0];
+  const steps = [];
+  for (let p = fromPos + 1; p <= toPos; p += 1) {
+    steps.push(p);
+  }
+  return steps;
+}
+
+function runPawnHopSequence({ state, ctx, event, prevTokens, onDone }) {
+  const seat = event.seat;
+  const tokenIdx = event.tokenIdx;
+  const fromPos = event.fromPos;
+  const toPos = event.toPos;
+  const steps = buildHopSteps(fromPos, toPos);
+  const [c0, c1] = getColors(state);
+  const moverColor = seat === 0 ? c0 : c1;
+  const count = state.tokensPerPlayer || 4;
+
+  // Start from pre-move snapshot so pawn hops visibly square-by-square
+  displayTokens = cloneTokens(prevTokens);
+  const stepMs = steps.length <= 2 ? 210 : 155;
+
+  steps.forEach((stepPos, i) => {
+    schedule(() => {
+      displayTokens[seat][tokenIdx] = stepPos;
+      renderTokens(state, ctx, displayTokens, {
+        hopTarget: { seat, tokenIdx },
+        suppressMovable: true,
+      });
+      if (i < steps.length - 1) {
+        ctx.audio?.tick?.();
+      }
+    }, i * stepMs);
+  });
+
+  const landDelay = steps.length * stepMs + 140;
+  schedule(() => {
+    const landingPt = getTokenCenter(seat, tokenIdx, toPos, count);
+
+    if (event.captured?.length) {
+      spawnBoardBurst(landingPt.x, landingPt.y, 'capture', moverColor);
+      ctx.audio?.hit?.();
+      ctx.haptics?.([24, 34, 40]);
+    } else if (event.reachedHome) {
+      spawnBoardBurst(landingPt.x, landingPt.y, 'home', moverColor);
+      ctx.audio?.score?.();
+      ctx.confetti?.(event.finished ? 120 : 40);
+      ctx.haptics?.([20, 28, 28]);
+    } else if (event.exitedYard) {
+      ctx.audio?.pop?.();
+      ctx.haptics?.(18);
+    } else {
+      ctx.audio?.pop?.();
+      ctx.haptics?.(12);
+    }
+
+    // Apply authoritative final positions (captures slide smoothly back to yard)
+    displayTokens = cloneTokens(state.tokens);
+    isAnimatingMove = false;
+    renderHud(state, ctx);
+    renderBanner(state, ctx);
+    renderTokens(state, ctx, displayTokens);
+    renderDock(state, ctx);
+
+    if (event.finished) {
+      if (state.winnerSeat === ctx.mySeat) {
+        ctx.audio?.win?.();
+        ctx.confetti?.(120);
+      } else {
+        ctx.audio?.lose?.();
+      }
+    }
+
+    if (onDone) onDone();
+  }, landDelay);
 }
 
 function submitRoll() {
-  if (sending || !currentState || !currentCtx) return;
+  if (sending || isAnimatingMove || !currentState || !currentCtx) return;
   if (currentState.status !== 'playing') return;
   if (currentState.turnSeat !== currentCtx.mySeat) {
     currentCtx.toast?.('Wait for your partner’s turn!');
@@ -910,9 +1630,11 @@ function submitRoll() {
   if (currentState.phase !== 'roll') return;
 
   sending = true;
+  colorPopoverOpen = false;
+  renderColorPopover(currentState, currentCtx);
   rootEl?.classList.add('is-sending');
-  triggerDiceSpin();
-  currentCtx.audio?.drop?.();
+  renderDock(currentState, currentCtx, { lockRoll: true, customTitle: 'Rolling…', customSub: 'Tossing the die!' });
+
   currentCtx.sendAction('roll', {}).finally(() => {
     sending = false;
     rootEl?.classList.remove('is-sending');
@@ -920,7 +1642,7 @@ function submitRoll() {
 }
 
 function submitMove(tokenIdx) {
-  if (sending || !currentState || !currentCtx) return;
+  if (sending || isAnimatingMove || !currentState || !currentCtx) return;
   if (currentState.status !== 'playing') return;
   if (currentState.turnSeat !== currentCtx.mySeat) {
     currentCtx.toast?.('Wait for your partner’s turn!');
@@ -938,60 +1660,159 @@ function submitMove(tokenIdx) {
   });
 }
 
-function playFeedback(state, event, ctx) {
-  if (!event || !ctx) return;
-  if (event.type === 'roll') {
-    triggerDiceSpin();
-    if (event.forfeited || event.passed) {
-      ctx.audio?.miss?.();
-      ctx.haptics?.([18, 28, 18]);
-    } else if (event.dice === 6) {
-      ctx.audio?.turnPing?.();
-      ctx.haptics?.([16, 20, 22]);
-    } else if (event.seat !== ctx.mySeat) {
-      ctx.audio?.click?.();
-    }
+function submitColor(colorKey) {
+  if (!currentState || !currentCtx || !COLOR_META[colorKey]) return;
+  const mySeat = currentCtx.mySeat ?? 0;
+  const colors = getColors(currentState);
+  if (colors[mySeat] === colorKey) {
+    colorPopoverOpen = false;
+    renderHud(currentState, currentCtx);
     return;
   }
-
-  if (event.type === 'move') {
-    if (event.finished) {
-      if (state.winnerSeat === ctx.mySeat) {
-        ctx.audio?.win?.();
-        ctx.confetti?.(110);
-      } else {
-        ctx.audio?.lose?.();
-      }
-      return;
-    }
-    if (event.captured?.length) {
-      ctx.audio?.hit?.();
-      ctx.haptics?.([22, 30, 36]);
-    } else if (event.reachedHome) {
-      ctx.audio?.score?.();
-      ctx.confetti?.(34);
-      ctx.haptics?.([18, 26, 24]);
-    } else {
-      ctx.audio?.pop?.();
-      ctx.haptics?.(14);
-    }
+  if (colors[mySeat === 0 ? 1 : 0] === colorKey) {
+    currentCtx.audio?.error?.();
+    currentCtx.toast?.('Your partner already picked that color!');
+    return;
   }
+  savePreferredColor(colorKey);
+  colorPopoverOpen = false;
+  currentCtx.audio?.click?.();
+  currentCtx.sendAction('setColor', { color: colorKey });
 }
 
-function render(state, ctx) {
+function renderStatic(state, ctx) {
   if (!rootEl || !state) return;
   currentState = state;
   currentCtx = ctx;
+  applyRootColorVars(state);
+  displayTokens = cloneTokens(state.tokens);
   renderHud(state, ctx);
   renderBanner(state, ctx);
-  renderBoard(state, ctx);
+  renderTokens(state, ctx, displayTokens);
   renderDock(state, ctx);
+  setCubeFace(state.dice ?? state.lastDice ?? 6, { instant: true });
+}
+
+function handleStateUpdate(state, event, ctx) {
+  if (!rootEl || !state) return;
+
+  // Color changes re-tint immediately without interrupting dice or pawn motion
+  if (event?.type === 'color') {
+    currentState = state;
+    currentCtx = ctx;
+    applyRootColorVars(state);
+    renderHud(state, ctx);
+    renderTokens(state, ctx, displayTokens || state.tokens);
+    renderDock(state, ctx);
+    return;
+  }
+
+  const prevTokens = cloneTokens(displayTokens || currentState?.tokens || state.tokens);
+  const moveCount = Number(state.moveCount || 0);
+  const animKey = `${moveCount}:${event?.type || 'sync'}:${event?.seat ?? ''}:${event?.dice ?? ''}:${event?.tokenIdx ?? ''}`;
+
+  // Avoid replaying the same event on reconnect or duplicate sync
+  if (!event || animKey === lastAnimatedKey || moveCount === lastRenderedMoveCount) {
+    clearAnimTimers();
+    lastRenderedMoveCount = moveCount;
+    renderStatic(state, ctx);
+    return;
+  }
+
+  lastAnimatedKey = animKey;
+  lastRenderedMoveCount = moveCount;
+  clearAnimTimers();
+
+  currentState = state;
+  currentCtx = ctx;
+  applyRootColorVars(state);
+
+  // Case 1: Roll with AUTO-MOVE (single legal pawn!) -> tumble dice FIRST, then hop pawn!
+  if (event.type === 'roll' && event.autoMoved) {
+    isAnimatingMove = true;
+    const roller = getPlayer(ctx, event.seat);
+    renderHud(state, ctx);
+    renderTokens(state, ctx, prevTokens, { suppressMovable: true });
+    renderBanner(state, ctx, {
+      cls: `ld-banner p${event.seat}`,
+      icon: '🎲',
+      text: event.seat === ctx.mySeat ? 'Rolling…' : `${roller.name} is rolling…`,
+    });
+    renderDock(state, ctx, {
+      lockRoll: true,
+      customTitle: event.seat === ctx.mySeat ? 'Rolling…' : `${roller.name} rolling…`,
+      customSub: 'Tossing the die!',
+    });
+
+    animateDiceRoll(event.dice, ctx, () => {
+      renderBanner(state, ctx, {
+        cls: `ld-banner p${event.seat} is-pop`,
+        icon: '⚡',
+        text: event.seat === ctx.mySeat
+          ? `Rolled ${event.dice} — moving your only pawn!`
+          : `${roller.name} rolled ${event.dice} — auto-moving!`,
+      });
+      renderDock(state, ctx, {
+        lockRoll: true,
+        customTitle: `Rolled a ${event.dice}!`,
+        customSub: 'Auto-moving pawn…',
+      });
+      schedule(() => {
+        runPawnHopSequence({ state, ctx, event, prevTokens });
+      }, 220);
+    });
+    return;
+  }
+
+  // Case 2: Roll with NO auto-move (pass, forfeit, or >=2 pawns to choose)
+  if (event.type === 'roll') {
+    isAnimatingMove = true;
+    const roller = getPlayer(ctx, event.seat);
+    renderHud(state, ctx);
+    renderTokens(state, ctx, prevTokens, { suppressMovable: true });
+    renderDock(state, ctx, {
+      lockRoll: true,
+      customTitle: event.seat === ctx.mySeat ? 'Rolling…' : `${roller.name} rolling…`,
+      customSub: 'Tossing the die!',
+    });
+
+    animateDiceRoll(event.dice, ctx, () => {
+      isAnimatingMove = false;
+      displayTokens = cloneTokens(state.tokens);
+      renderHud(state, ctx);
+      renderBanner(state, ctx);
+      renderTokens(state, ctx, displayTokens);
+      renderDock(state, ctx);
+      if (event.forfeited || event.passed) {
+        ctx.audio?.miss?.();
+        ctx.haptics?.([18, 28, 18]);
+      }
+    });
+    return;
+  }
+
+  // Case 3: Manual pawn move -> hop square by square immediately!
+  if (event.type === 'move') {
+    isAnimatingMove = true;
+    renderHud(state, ctx);
+    renderDock(state, ctx, {
+      lockRoll: true,
+      customTitle: event.seat === ctx.mySeat ? 'Moving pawn…' : `${getPlayer(ctx, event.seat).name} moving…`,
+      customSub: `Rolled a ${event.dice}`,
+    });
+    runPawnHopSequence({ state, ctx, event, prevTokens });
+    return;
+  }
+
+  renderStatic(state, ctx);
 }
 
 export default {
   mount(container, ctx, state) {
     rootEl = el('div', { className: 'ld-wrap' }, container);
-    hudEl = el('div', { className: 'ld-hud' }, rootEl);
+    const hudWrap = el('div', { className: 'ld-hud-wrap' }, rootEl);
+    hudEl = el('div', { className: 'ld-hud' }, hudWrap);
+    colorPopoverEl = el('div', { className: 'ld-color-popover is-hidden', role: 'dialog', 'aria-label': 'Pawn color picker' }, hudWrap);
     bannerEl = el('div', { className: 'ld-banner is-hidden' }, rootEl);
 
     const stage = el('div', { className: 'ld-stage' }, rootEl);
@@ -1033,6 +1854,35 @@ export default {
       submitRoll();
     };
 
+    hudClickHandler = (e) => {
+      const toggleBtn = e.target?.closest?.('[data-action="toggle-colors"]');
+      if (toggleBtn) {
+        e.stopPropagation();
+        colorPopoverOpen = !colorPopoverOpen;
+        ctx.audio?.click?.();
+        renderColorPopover(currentState, currentCtx);
+        hudEl.querySelector('.ld-color-btn')?.classList.toggle('is-open', colorPopoverOpen);
+        return;
+      }
+      const closeBtn = e.target?.closest?.('[data-action="close-colors"]');
+      if (closeBtn) {
+        colorPopoverOpen = false;
+        renderHud(currentState, currentCtx);
+        return;
+      }
+      const swatch = e.target?.closest?.('[data-color]');
+      if (swatch) {
+        submitColor(swatch.getAttribute('data-color'));
+      }
+    };
+
+    docClickHandler = (e) => {
+      if (!colorPopoverOpen) return;
+      if (hudWrap.contains(e.target)) return;
+      colorPopoverOpen = false;
+      if (currentState && currentCtx) renderHud(currentState, currentCtx);
+    };
+
     boardHost.addEventListener('click', boardClickHandler);
     boardHost.addEventListener('keydown', boardKeyHandler);
     boardHost.addEventListener('pointerover', boardEnterHandler);
@@ -1040,23 +1890,24 @@ export default {
     boardHost.addEventListener('focusin', boardEnterHandler);
     boardHost.addEventListener('focusout', boardLeaveHandler);
     dockEl.addEventListener('click', dockClickHandler);
+    hudWrap.addEventListener('click', hudClickHandler);
+    document.addEventListener('click', docClickHandler);
 
     sending = false;
-    render(state, ctx);
+    colorPopoverOpen = false;
+    lastRenderedMoveCount = Number(state?.moveCount || 0);
+    lastAnimatedKey = '';
+    renderStatic(state, ctx);
   },
 
   update(state, event, ctx) {
     sending = false;
     rootEl?.classList.remove('is-sending');
-    render(state, ctx);
-    playFeedback(state, event, ctx);
+    handleStateUpdate(state, event, ctx);
   },
 
   unmount() {
-    if (rollingTimer) {
-      clearTimeout(rollingTimer);
-      rollingTimer = null;
-    }
+    clearAnimTimers();
     if (boardHost) {
       if (boardClickHandler) boardHost.removeEventListener('click', boardClickHandler);
       if (boardKeyHandler) boardHost.removeEventListener('keydown', boardKeyHandler);
@@ -1072,30 +1923,41 @@ export default {
     if (dockEl && dockClickHandler) {
       dockEl.removeEventListener('click', dockClickHandler);
     }
+    if (docClickHandler) {
+      document.removeEventListener('click', docClickHandler);
+    }
     if (rootEl && rootEl.parentNode) {
       rootEl.parentNode.removeChild(rootEl);
     }
     rootEl = null;
     hudEl = null;
+    colorPopoverEl = null;
     bannerEl = null;
     boardHost = null;
     dockEl = null;
+    cubeEl = null;
+    cubeShadowEl = null;
+    diceGlowEl = null;
     boardSvg = null;
     previewLayer = null;
     fxLayer = null;
     tokensLayer = null;
     tokenNodes.clear();
     builtBoardSig = '';
-    lastBannerKey = '';
-    lastMoveFxKey = '';
-    lastPositionsKey = '';
+    colorPopoverOpen = false;
     currentState = null;
     currentCtx = null;
     sending = false;
+    displayTokens = null;
+    lastRenderedMoveCount = -1;
+    lastPositionsKey = '';
+    lastAnimatedKey = '';
     boardClickHandler = null;
     boardKeyHandler = null;
     boardEnterHandler = null;
     boardLeaveHandler = null;
     dockClickHandler = null;
+    hudClickHandler = null;
+    docClickHandler = null;
   },
 };

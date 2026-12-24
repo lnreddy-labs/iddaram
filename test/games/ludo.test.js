@@ -40,7 +40,11 @@ function move(state, seat, tokenIdx) {
   return ludo.handleAction({ state, seat, action: 'move', payload: { tokenIdx }, players: PLAYERS });
 }
 
-test('metadata, settings validation, track geometry, and initial state (2 & 4 tokens)', () => {
+function setColor(state, seat, color) {
+  return ludo.handleAction({ state, seat, action: 'setColor', payload: { color }, players: PLAYERS });
+}
+
+test('metadata, settings validation, track geometry, and initial state (2 & 4 pawns)', () => {
   assert.equal(ludo.id, 'ludo');
   assert.equal(ludo.meta.id, 'ludo');
   assert.equal(ludo.meta.name, 'Ludo');
@@ -48,11 +52,10 @@ test('metadata, settings validation, track geometry, and initial state (2 & 4 to
   assert.equal(ludo.meta.supportsUndo, false);
   assert.equal(ludo.meta.supportsTimer, true);
   assert.equal(ludo.meta.order, 13);
-  assert.deepEqual(ludo.defaultSettings, { tokensPerPlayer: 4 });
+  assert.deepEqual(ludo.defaultSettings, { tokensPerPlayer: 4, starterColor: 'red' });
   assert.deepEqual(ludo.SAFE_SQUARES, [0, 8, 13, 21, 26, 34, 39, 47]);
 
-  // Verify 52-square ring continuity around the 3x3 center box:
-  // orthogonal steps (Manhattan 1) everywhere, diagonal corner wrap (Manhattan 2, Chebyshev 1) at indices 4, 17, 30, 43
+  // Verify 52-square ring continuity around the 3x3 center box
   assert.equal(ludo.GLOBAL_PATH_COORDS.length, 52);
   const innerCorners = new Set([4, 17, 30, 43]);
   const seen = new Set();
@@ -77,16 +80,17 @@ test('metadata, settings validation, track geometry, and initial state (2 & 4 to
   assert.deepEqual(ludo.GLOBAL_PATH_COORDS[24], [0, 7]);
   assert.deepEqual(ludo.HOME_STRETCH_COORDS[1][0], [1, 7]);
 
-  // Validate settings normalization
-  assert.deepEqual(ludo.validateSettings({ tokensPerPlayer: 2 }), { tokensPerPlayer: 2 });
-  assert.deepEqual(ludo.validateSettings({ tokensPerPlayer: '2' }), { tokensPerPlayer: 2 });
-  assert.deepEqual(ludo.validateSettings({ tokensPerPlayer: 4 }), { tokensPerPlayer: 4 });
-  assert.deepEqual(ludo.validateSettings({ tokensPerPlayer: 9 }), { tokensPerPlayer: 4 });
-  assert.deepEqual(ludo.validateSettings({}), { tokensPerPlayer: 4 });
+  // Validate settings normalization (tokens + starterColor)
+  assert.deepEqual(ludo.validateSettings({ tokensPerPlayer: 2 }), { tokensPerPlayer: 2, starterColor: 'red' });
+  assert.deepEqual(ludo.validateSettings({ tokensPerPlayer: '2', starterColor: 'blue' }), { tokensPerPlayer: 2, starterColor: 'blue' });
+  assert.deepEqual(ludo.validateSettings({ tokensPerPlayer: 4, starterColor: 'PURPLE' }), { tokensPerPlayer: 4, starterColor: 'purple' });
+  assert.deepEqual(ludo.validateSettings({ tokensPerPlayer: 9, starterColor: 'invalid' }), { tokensPerPlayer: 4, starterColor: 'red' });
+  assert.deepEqual(ludo.validateSettings({}), { tokensPerPlayer: 4, starterColor: 'red' });
 
-  // Init 4-token default
+  // Init 4-pawn default
   const s4 = ludo.initState({ starterSeat: 0 });
   assert.equal(s4.tokensPerPlayer, 4);
+  assert.deepEqual(s4.colors, ['red', 'yellow']);
   assert.deepEqual(s4.tokens, [[-1, -1, -1, -1], [-1, -1, -1, -1]]);
   assert.equal(s4.turnSeat, 0);
   assert.equal(s4.phase, 'roll');
@@ -95,22 +99,60 @@ test('metadata, settings validation, track geometry, and initial state (2 & 4 to
   assert.equal(s4.consecutiveSixes, 0);
   assert.equal(s4.status, 'playing');
 
-  // Init 2-token quick mode
-  const s2 = ludo.initState({ settings: { tokensPerPlayer: 2 }, starterSeat: 1 });
+  // Init 2-token quick mode with custom starter color -> automatic opposite pairing
+  const s2 = ludo.initState({ settings: { tokensPerPlayer: 2, starterColor: 'blue' }, starterSeat: 1 });
   assert.equal(s2.tokensPerPlayer, 2);
+  assert.deepEqual(s2.colors, ['blue', 'green']);
   assert.deepEqual(s2.tokens, [[-1, -1], [-1, -1]]);
   assert.equal(s2.turnSeat, 1);
   assert.equal(ludo.serializeForPlayer(s2), s2);
 });
 
-test('exiting yard only on 6, auto-pass when no movable tokens, and bonus roll on 6', () => {
+test('color selection enforces unique colors and works anytime during play', () => {
+  const s0 = ludo.initState({ settings: { tokensPerPlayer: 2, starterColor: 'red' }, starterSeat: 0 });
+  assert.deepEqual(s0.colors, ['red', 'yellow']);
+
+  // Seat 1 can change color even when it is NOT their turn
+  const c1 = setColor(s0, 1, 'blue');
+  assert.equal(c1.error, undefined);
+  assert.deepEqual(c1.state.colors, ['red', 'blue']);
+  assert.equal(c1.state.turnSeat, 0, 'Changing color must not pass the turn');
+  assert.equal(c1.state.phase, 'roll');
+  assert.equal(c1.undoable, false);
+  assert.deepEqual(c1.event, { type: 'color', seat: 1, color: 'blue' });
+
+  // Seat 0 cannot pick partner's current color ('blue')
+  const conflict = setColor(c1.state, 0, 'blue');
+  assert.ok(conflict.error);
+
+  // Invalid color rejected
+  assert.ok(setColor(c1.state, 0, 'neon-rainbow').error);
+
+  // Picking an open color succeeds cleanly
+  const c0 = setColor(c1.state, 0, 'purple');
+  assert.equal(c0.error, undefined);
+  assert.deepEqual(c0.state.colors, ['purple', 'blue']);
+
+  // Re-picking own current color is a harmless no-op
+  const same = setColor(c0.state, 0, 'purple');
+  assert.equal(same.error, undefined);
+  assert.deepEqual(same.state.colors, ['purple', 'blue']);
+
+  // Now 'red' is free again for Seat 1!
+  const freed = setColor(c0.state, 1, 'red');
+  assert.equal(freed.error, undefined);
+  assert.deepEqual(freed.state.colors, ['purple', 'red']);
+});
+
+test('exiting yard on 6, auto-pass when stuck, bonus roll on 6, and auto-move for single legal pawn', () => {
   const s0 = ludo.initState({ settings: { tokensPerPlayer: 2 }, starterSeat: 0 });
 
   withForcedRolls([5, 6, 3], () => {
-    // Seat 0 rolls 5 with all tokens in yard -> auto-pass to seat 1
+    // Seat 0 rolls 5 with all pawns in yard -> auto-pass to seat 1
     const r1 = roll(s0, 0);
     assert.equal(r1.error, undefined);
     assert.equal(r1.event.passed, true);
+    assert.equal(r1.event.autoMoved, false);
     assert.equal(r1.state.turnSeat, 1);
     assert.equal(r1.state.phase, 'roll');
     assert.equal(r1.state.dice, null);
@@ -121,16 +163,16 @@ test('exiting yard only on 6, auto-pass when no movable tokens, and bonus roll o
     assert.ok(roll(r1.state, 0).error);
     assert.ok(move(r1.state, 1, 0).error);
 
-    // Seat 1 rolls 6 -> both yard tokens can exit
+    // Seat 1 rolls 6 -> both yard pawns can exit (2 choices -> waits for manual pick)
     const r2 = roll(r1.state, 1);
     assert.equal(r2.state.phase, 'move');
     assert.equal(r2.state.dice, 6);
     assert.deepEqual(r2.state.movableTokens, [0, 1]);
+    assert.equal(r2.event.autoMoved, false);
     assert.equal(r2.state.consecutiveSixes, 1);
-    // Cannot roll again before moving
     assert.ok(roll(r2.state, 1).error);
 
-    // Exit token 0 -> moves to pos 0, keeps bonus turn because dice === 6
+    // Exit pawn 0 -> moves to pos 0, keeps bonus turn because dice === 6
     const m1 = move(r2.state, 1, 0);
     assert.equal(m1.error, undefined);
     assert.equal(m1.state.tokens[1][0], 0);
@@ -139,16 +181,20 @@ test('exiting yard only on 6, auto-pass when no movable tokens, and bonus roll o
     assert.equal(m1.event.bonusTurn, true);
     assert.equal(m1.event.bonusReason, 'six');
 
-    // Bonus roll is 3 -> only token 0 (at 0) can move, not yard token 1
+    // Bonus roll is 3 -> only pawn 0 is outside -> AUTO-MOVES to pos 3 and passes turn to seat 0!
     const r3 = roll(m1.state, 1);
-    assert.deepEqual(r3.state.movableTokens, [0]);
-    assert.ok(move(r3.state, 1, 1).error);
-
-    // Move token 0 to pos 3 -> turn passes to seat 0
-    const m2 = move(r3.state, 1, 0);
-    assert.equal(m2.state.tokens[1][0], 3);
-    assert.equal(m2.state.turnSeat, 0);
-    assert.equal(m2.state.consecutiveSixes, 0);
+    assert.equal(r3.error, undefined);
+    assert.equal(r3.event.type, 'roll');
+    assert.equal(r3.event.dice, 3);
+    assert.equal(r3.event.autoMoved, true);
+    assert.equal(r3.event.tokenIdx, 0);
+    assert.equal(r3.event.fromPos, 0);
+    assert.equal(r3.event.toPos, 3);
+    assert.equal(r3.state.tokens[1][0], 3);
+    assert.equal(r3.state.phase, 'roll');
+    assert.equal(r3.state.dice, null);
+    assert.equal(r3.state.turnSeat, 0);
+    assert.equal(r3.state.consecutiveSixes, 0);
   });
 });
 
@@ -164,6 +210,7 @@ test('three consecutive sixes forfeit turn', () => {
     assert.equal(res.error, undefined);
     assert.equal(res.event.forfeited, true);
     assert.equal(res.event.passed, true);
+    assert.equal(res.event.autoMoved, false);
     assert.equal(res.state.turnSeat, 1);
     assert.equal(res.state.phase, 'roll');
     assert.equal(res.state.consecutiveSixes, 0);
@@ -172,9 +219,9 @@ test('three consecutive sixes forfeit turn', () => {
   });
 });
 
-test('capturing opponent token sends it back to yard and grants bonus turn', () => {
-  // Seat 1 token 0 at pos 4 -> global (26 + 4) % 52 = 30 (NOT safe)
-  // Seat 0 token 0 at pos 27 -> global 27; roll 3 lands on global 30!
+test('auto-move captures opponent pawn and grants bonus turn', () => {
+  // Seat 1 pawn 0 at pos 4 -> global (26 + 4) % 52 = 30 (NOT safe)
+  // Seat 0 pawn 0 at pos 27 -> global 27; roll 3 auto-moves & lands on global 30!
   const base = {
     ...ludo.initState({ settings: { tokensPerPlayer: 2 }, starterSeat: 0 }),
     tokens: [[27, -1], [4, 12]],
@@ -182,25 +229,24 @@ test('capturing opponent token sends it back to yard and grants bonus turn', () 
 
   withForcedRolls([3], () => {
     const r = roll(base, 0);
-    assert.deepEqual(r.state.movableTokens, [0]);
-
-    const m = move(r.state, 0, 0);
-    assert.equal(m.error, undefined);
-    assert.equal(m.state.tokens[0][0], 30);
-    assert.equal(m.state.tokens[1][0], -1, 'Opponent token must be sent back to yard');
-    assert.equal(m.state.tokens[1][1], 12, 'Other opponent token must be untouched');
-    assert.equal(m.event.captured.length, 1);
-    assert.deepEqual(m.event.captured[0], { seat: 1, tokenIdx: 0, globalIdx: 30 });
-    assert.equal(m.event.bonusTurn, true);
-    assert.equal(m.event.bonusReason, 'capture');
-    assert.equal(m.state.turnSeat, 0);
-    assert.equal(m.state.phase, 'roll');
+    assert.equal(r.error, undefined);
+    assert.equal(r.event.autoMoved, true);
+    assert.equal(r.event.tokenIdx, 0);
+    assert.equal(r.state.tokens[0][0], 30);
+    assert.equal(r.state.tokens[1][0], -1, 'Opponent pawn must be sent back to yard');
+    assert.equal(r.state.tokens[1][1], 12, 'Other opponent pawn must be untouched');
+    assert.equal(r.event.captured.length, 1);
+    assert.deepEqual(r.event.captured[0], { seat: 1, tokenIdx: 0, globalIdx: 30 });
+    assert.equal(r.event.bonusTurn, true);
+    assert.equal(r.event.bonusReason, 'capture');
+    assert.equal(r.state.turnSeat, 0);
+    assert.equal(r.state.phase, 'roll');
   });
 });
 
-test('safe squares protect opponent tokens from capture', () => {
-  // Seat 1 token 0 at pos 8 -> global (26 + 8) % 52 = 34 (STAR safe square)
-  // Seat 0 token 0 at pos 32; roll 2 lands on global 34
+test('safe squares protect opponent pawns from capture', () => {
+  // Seat 1 pawn 0 at pos 8 -> global (26 + 8) % 52 = 34 (STAR safe square)
+  // Seat 0 pawn 0 at pos 32; roll 2 auto-moves to global 34
   const base = {
     ...ludo.initState({ settings: { tokensPerPlayer: 2 }, starterSeat: 0 }),
     tokens: [[32, -1], [8, -1]],
@@ -208,12 +254,12 @@ test('safe squares protect opponent tokens from capture', () => {
 
   withForcedRolls([2], () => {
     const r = roll(base, 0);
-    const m = move(r.state, 0, 0);
-    assert.equal(m.state.tokens[0][0], 34);
-    assert.equal(m.state.tokens[1][0], 8, 'Token on safe square must NOT be captured');
-    assert.equal(m.event.captured.length, 0);
-    assert.equal(m.event.bonusTurn, false);
-    assert.equal(m.state.turnSeat, 1);
+    assert.equal(r.event.autoMoved, true);
+    assert.equal(r.state.tokens[0][0], 34);
+    assert.equal(r.state.tokens[1][0], 8, 'Pawn on safe square must NOT be captured');
+    assert.equal(r.event.captured.length, 0);
+    assert.equal(r.event.bonusTurn, false);
+    assert.equal(r.state.turnSeat, 1);
   });
 
   // Also test Seat 1's start square (global 26)
@@ -223,15 +269,15 @@ test('safe squares protect opponent tokens from capture', () => {
   };
   withForcedRolls([1], () => {
     const r = roll(onStart, 0);
-    const m = move(r.state, 0, 0);
-    assert.equal(m.state.tokens[0][0], 26);
-    assert.equal(m.state.tokens[1][0], 0);
-    assert.equal(m.event.captured.length, 0);
+    assert.equal(r.event.autoMoved, true);
+    assert.equal(r.state.tokens[0][0], 26);
+    assert.equal(r.state.tokens[1][0], 0);
+    assert.equal(r.event.captured.length, 0);
   });
 });
 
-test('exact finish at 56 grants bonus roll on non-final token and wins on last token', () => {
-  // Token 0 at 54 (needs 2), Token 1 at 53 (needs 3)
+test('exact finish at 56 grants bonus roll on non-final pawn and auto-wins on last pawn', () => {
+  // Pawn 0 at 54 (needs 2), Pawn 1 at 53 (needs 3)
   const base = {
     ...ludo.initState({ settings: { tokensPerPlayer: 2 }, starterSeat: 0 }),
     tokens: [[54, 53], [10, 12]],
@@ -243,12 +289,12 @@ test('exact finish at 56 grants bonus roll on non-final token and wins on last t
     assert.equal(rOvershoot.event.passed, true);
     assert.equal(rOvershoot.state.turnSeat, 1);
 
-    // Move seat 1 token 0 forward by 3 so turn returns to seat 0
+    // Seat 1 rolls 3 with 2 pawns outside -> manual move
     const r1 = roll(rOvershoot.state, 1);
     const m1 = move(r1.state, 1, 0);
     assert.equal(m1.state.turnSeat, 0);
 
-    // Seat 0 rolls 2 -> token 0 fits exact 56 and token 1 can advance to 55
+    // Seat 0 rolls 2 -> both pawns fit (54->56 and 53->55) -> manual choice
     const r2 = roll(m1.state, 0);
     assert.deepEqual(r2.state.movableTokens, [0, 1]);
     const m2 = move(r2.state, 0, 0);
@@ -258,26 +304,44 @@ test('exact finish at 56 grants bonus roll on non-final token and wins on last t
     assert.equal(m2.event.bonusReason, 'home');
     assert.equal(m2.state.turnSeat, 0);
 
-    // Now simulate last token reaching home: put token 1 at 54
+    // Last pawn at 54 -> rolling 2 AUTO-MOVES into home and wins!
     const almostWon = { ...m2.state, tokens: [[56, 54], m2.state.tokens[1]] };
     const rWin = roll(almostWon, 0);
-    assert.deepEqual(rWin.state.movableTokens, [1]);
-    const mWin = move(rWin.state, 0, 1);
-    assert.equal(mWin.finished, true);
-    assert.equal(mWin.state.status, 'finished');
-    assert.equal(mWin.state.winnerSeat, 0);
-    assert.equal(mWin.state.turnSeat, null);
-    assert.equal(mWin.result.winnerSeat, 0);
-    assert.equal(mWin.result.isTie, false);
-    assert.equal(mWin.result.finishReason, 'all_home');
-    assert.match(mWin.result.summary, /Hari/);
+    assert.equal(rWin.event.autoMoved, true);
+    assert.equal(rWin.event.tokenIdx, 1);
+    assert.equal(rWin.finished, true);
+    assert.equal(rWin.state.status, 'finished');
+    assert.equal(rWin.state.winnerSeat, 0);
+    assert.equal(rWin.state.turnSeat, null);
+    assert.equal(rWin.result.winnerSeat, 0);
+    assert.equal(rWin.result.isTie, false);
+    assert.equal(rWin.result.finishReason, 'all_home');
+    assert.match(rWin.result.summary, /Hari/);
 
     // Rejects actions after game finishes
-    assert.ok(roll(mWin.state, 0).error);
+    assert.ok(roll(rWin.state, 0).error);
   });
 });
 
-test('HubRoomManager discovers and runs Ludo end-to-end', () => {
+test('auto-move also triggers when rolling a 6 with only one movable pawn remaining', () => {
+  const base = {
+    ...ludo.initState({ settings: { tokensPerPlayer: 2 }, starterSeat: 0 }),
+    tokens: [[56, 12], [4, 10]],
+  };
+
+  withForcedRolls([6], () => {
+    const r = roll(base, 0);
+    assert.equal(r.event.autoMoved, true);
+    assert.equal(r.event.tokenIdx, 1);
+    assert.equal(r.state.tokens[0][1], 18);
+    assert.equal(r.event.bonusTurn, true);
+    assert.equal(r.event.bonusReason, 'six');
+    assert.equal(r.state.turnSeat, 0);
+    assert.equal(r.state.phase, 'roll');
+  });
+});
+
+test('HubRoomManager discovers and runs Ludo end-to-end with colors & auto-move', () => {
   const registry = new GameRegistry(path.join(__dirname, '../../server/games'));
   assert.equal(registry.has('ludo'), true);
   const rooms = new HubRoomManager(registry);
@@ -285,11 +349,20 @@ test('HubRoomManager discovers and runs Ludo end-to-end', () => {
   const { room, player: p0 } = rooms.createRoom({ hostName: 'Hari', hostAvatar: '🦊', socketId: 's0' });
   const { player: p1 } = rooms.joinRoom({ code: room.code, name: 'Priya', avatar: '🐰', socketId: 's1' });
 
-  const started = rooms.startGame(room.code, p0.token, 'ludo', { tokensPerPlayer: 2 });
+  const started = rooms.startGame(room.code, p0.token, 'ludo', { tokensPerPlayer: 2, starterColor: 'green' });
   assert.equal(started.error, undefined);
   assert.equal(room.status, 'playing');
   assert.equal(room.currentGame.id, 'ludo');
   assert.equal(room.currentGame.state.tokensPerPlayer, 2);
+  assert.deepEqual(room.currentGame.state.colors, ['green', 'blue']);
+
+  // Partner picks 'pink' anytime
+  const colorRes = rooms.handleGameAction(room.code, p1.token, 'setColor', { color: 'pink' });
+  assert.equal(colorRes.error, undefined);
+  assert.deepEqual(room.currentGame.state.colors, ['green', 'pink']);
+
+  // Partner blocked from picking Seat 0's color
+  assert.ok(rooms.handleGameAction(room.code, p1.token, 'setColor', { color: 'green' }).error);
 
   withForcedRolls([6, 2], () => {
     const rollRes = rooms.handleGameAction(room.code, p0.token, 'roll', {});
@@ -305,13 +378,11 @@ test('HubRoomManager discovers and runs Ludo end-to-end', () => {
     // Partner cannot roll out of turn
     assert.ok(rooms.handleGameAction(room.code, p1.token, 'roll', {}).error);
 
-    // Seat 0 takes bonus roll
+    // Seat 0 takes bonus roll 2 -> AUTO-MOVES pawn 0 to pos 2 and passes turn to Seat 1!
     const bonusRoll = rooms.handleGameAction(room.code, p0.token, 'roll', {});
     assert.equal(bonusRoll.error, undefined);
     assert.equal(bonusRoll.event.dice, 2);
-
-    const bonusMove = rooms.handleGameAction(room.code, p0.token, 'move', { tokenIdx: 0 });
-    assert.equal(bonusMove.error, undefined);
+    assert.equal(bonusRoll.event.autoMoved, true);
     assert.equal(room.currentGame.state.tokens[0][0], 2);
     assert.equal(room.currentGame.state.turnSeat, 1);
   });

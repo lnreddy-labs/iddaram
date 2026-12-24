@@ -5,16 +5,27 @@ const crypto = require('node:crypto');
 const VALID_TOKEN_COUNTS = [2, 4];
 const DEFAULT_TOKENS_PER_PLAYER = 4;
 
+const VALID_COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'pink'];
+const DEFAULT_COLORS = ['red', 'yellow'];
+const OPPOSITE_COLOR = {
+  red: 'yellow',
+  yellow: 'red',
+  blue: 'green',
+  green: 'blue',
+  purple: 'yellow',
+  pink: 'blue',
+};
+
 const RING_SIZE = 52;
 const HOME_STRETCH_START = 51;
 const HOME_POS = 56;
-const START_OFFSETS = [0, 26]; // Seat 0: Coral (bottom-left), Seat 1: Teal (top-right)
+const START_OFFSETS = [0, 26]; // Seat 0: bottom-left yard, Seat 1: top-right yard
 const SAFE_SQUARES = [0, 8, 13, 21, 26, 34, 39, 47];
 const SAFE_SET = new Set(SAFE_SQUARES);
 
 // 52-square clockwise ring in [row, col] on a 15x15 classic Ludo cross board.
-// Seat 0 starts at index 0 -> [13, 6] (Coral arm, heading up).
-// Seat 1 starts at index 26 -> [1, 8] (Teal arm, heading down).
+// Seat 0 starts at index 0 -> [13, 6] (bottom arm, heading up).
+// Seat 1 starts at index 26 -> [1, 8] (top arm, heading down).
 const GLOBAL_PATH_COORDS = [
   // Bottom arm going up (col 6)
   [13, 6], [12, 6], [11, 6], [10, 6], [9, 6],
@@ -46,8 +57,8 @@ const GLOBAL_PATH_COORDS = [
 
 // 5-square home stretches (pos 51..55) leading into HOME (pos 56)
 const HOME_STRETCH_COORDS = [
-  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]], // Seat 0 (Coral -> bottom triangle)
-  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],     // Seat 1 (Teal -> top triangle)
+  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]], // Seat 0 -> bottom triangle
+  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],     // Seat 1 -> top triangle
 ];
 
 function normalizeTokensPerPlayer(raw) {
@@ -55,8 +66,27 @@ function normalizeTokensPerPlayer(raw) {
   return VALID_TOKEN_COUNTS.includes(n) ? n : DEFAULT_TOKENS_PER_PLAYER;
 }
 
+function normalizeColor(raw, fallback = DEFAULT_COLORS[0]) {
+  const c = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return VALID_COLORS.includes(c) ? c : fallback;
+}
+
+function getColors(state) {
+  if (Array.isArray(state?.colors) && state.colors.length === 2) {
+    const c0 = normalizeColor(state.colors[0], DEFAULT_COLORS[0]);
+    const c1Candidate = normalizeColor(state.colors[1], OPPOSITE_COLOR[c0]);
+    const c1 = c1Candidate === c0 ? OPPOSITE_COLOR[c0] : c1Candidate;
+    return [c0, c1];
+  }
+  return [...DEFAULT_COLORS];
+}
+
 function validateSettings(raw) {
-  return { tokensPerPlayer: normalizeTokensPerPlayer(raw?.tokensPerPlayer) };
+  const starterColor = normalizeColor(raw?.starterColor, DEFAULT_COLORS[0]);
+  return {
+    tokensPerPlayer: normalizeTokensPerPlayer(raw?.tokensPerPlayer),
+    starterColor,
+  };
 }
 
 function getGlobalIndex(seat, pos) {
@@ -88,8 +118,12 @@ function getPlayerName(players, seat) {
 function initState({ settings, starterSeat } = {}) {
   const tokensPerPlayer = normalizeTokensPerPlayer(settings?.tokensPerPlayer);
   const starter = starterSeat === 1 ? 1 : 0;
+  const p0Color = normalizeColor(settings?.starterColor, DEFAULT_COLORS[0]);
+  const p1Color = OPPOSITE_COLOR[p0Color] || DEFAULT_COLORS[1];
+
   return {
     tokensPerPlayer,
+    colors: [p0Color, p1Color],
     tokens: [
       Array.from({ length: tokensPerPlayer }, () => -1),
       Array.from({ length: tokensPerPlayer }, () => -1),
@@ -108,112 +142,15 @@ function initState({ settings, starterSeat } = {}) {
   };
 }
 
-function handleRoll({ state, seat }) {
-  if (state.phase !== 'roll') {
-    return { error: 'Move a highlighted token first.' };
-  }
-
-  const rolled = crypto.randomInt(1, 7);
-  const opp = seat === 0 ? 1 : 0;
-  const prevSixes = Number.isInteger(state.consecutiveSixes) ? state.consecutiveSixes : 0;
-
-  // Classic rule: 3 consecutive sixes forfeit the turn
-  if (rolled === 6 && prevSixes + 1 >= 3) {
-    const lastEvent = {
-      type: 'roll',
-      seat,
-      dice: rolled,
-      movableTokens: [],
-      forfeited: true,
-      passed: true,
-      nextTurn: opp,
-    };
-    const nextState = {
-      ...state,
-      turnSeat: opp,
-      phase: 'roll',
-      dice: null,
-      lastDice: rolled,
-      movableTokens: [],
-      consecutiveSixes: 0,
-      lastEvent,
-      moveCount: (state.moveCount || 0) + 1,
-    };
-    return { state: nextState, event: lastEvent };
-  }
-
-  const nextSixes = rolled === 6 ? prevSixes + 1 : 0;
-  const movableTokens = getMovableTokens(state.tokens[seat], rolled);
-
-  // No legal moves -> pass turn cleanly
-  if (movableTokens.length === 0) {
-    const lastEvent = {
-      type: 'roll',
-      seat,
-      dice: rolled,
-      movableTokens: [],
-      forfeited: false,
-      passed: true,
-      nextTurn: opp,
-    };
-    const nextState = {
-      ...state,
-      turnSeat: opp,
-      phase: 'roll',
-      dice: null,
-      lastDice: rolled,
-      movableTokens: [],
-      consecutiveSixes: 0,
-      lastEvent,
-      moveCount: (state.moveCount || 0) + 1,
-    };
-    return { state: nextState, event: lastEvent };
-  }
-
-  const lastEvent = {
-    type: 'roll',
-    seat,
-    dice: rolled,
-    movableTokens,
-    forfeited: false,
-    passed: false,
-    nextTurn: seat,
-  };
-  const nextState = {
-    ...state,
-    turnSeat: seat,
-    phase: 'move',
-    dice: rolled,
-    lastDice: rolled,
-    movableTokens,
-    consecutiveSixes: nextSixes,
-    lastEvent,
-    moveCount: (state.moveCount || 0) + 1,
-  };
-
-  return { state: nextState, event: lastEvent };
-}
-
-function handleMove({ state, seat, payload, players }) {
-  if (state.phase !== 'move') {
-    return { error: 'Roll the dice first.' };
-  }
-
-  const tokenIdx = payload?.tokenIdx;
-  const dice = state.dice;
-
-  if (!Number.isInteger(tokenIdx) || tokenIdx < 0 || tokenIdx >= state.tokens[seat].length) {
-    return { error: 'Invalid token selected.' };
-  }
-  if (!Number.isInteger(dice) || dice < 1 || dice > 6) {
-    return { error: 'Roll the dice first.' };
-  }
-
-  const movableTokens = getMovableTokens(state.tokens[seat], dice);
-  if (!movableTokens.includes(tokenIdx)) {
-    return { error: 'That token cannot move with the current roll.' };
-  }
-
+function applyTokenMove({
+  state,
+  seat,
+  tokenIdx,
+  dice,
+  players,
+  autoMoved = false,
+  eventType = 'move',
+}) {
   const tokens = [
     [...state.tokens[0]],
     [...state.tokens[1]],
@@ -244,20 +181,25 @@ function handleMove({ state, seat, payload, players }) {
   if (won) {
     const winnerName = getPlayerName(players, seat);
     const totalTokens = tokens[seat].length;
-    const summary = `${winnerName} brought all ${totalTokens} tokens home!`;
+    const summary = `${winnerName} brought all ${totalTokens} pawns home!`;
     const lastEvent = {
-      type: 'move',
+      type: eventType,
       seat,
+      dice,
       tokenIdx,
       fromPos,
       toPos,
-      dice,
       globalIdx,
       exitedYard,
       captured,
       reachedHome: true,
       bonusTurn: false,
       bonusReason: null,
+      autoMoved,
+      movableTokens: autoMoved ? [tokenIdx] : [],
+      forfeited: false,
+      passed: false,
+      nextTurn: null,
       finished: true,
     };
     const nextState = {
@@ -300,18 +242,22 @@ function handleMove({ state, seat, payload, players }) {
   const nextSixes = bonusTurn ? (state.consecutiveSixes || 0) : 0;
 
   const lastEvent = {
-    type: 'move',
+    type: eventType,
     seat,
+    dice,
     tokenIdx,
     fromPos,
     toPos,
-    dice,
     globalIdx,
     exitedYard,
     captured,
     reachedHome,
     bonusTurn,
     bonusReason,
+    autoMoved,
+    movableTokens: autoMoved ? [tokenIdx] : [],
+    forfeited: false,
+    passed: false,
     nextTurn,
     finished: false,
   };
@@ -335,6 +281,171 @@ function handleMove({ state, seat, payload, players }) {
   return { state: nextState, event: lastEvent };
 }
 
+function handleRoll({ state, seat, players }) {
+  if (state.phase !== 'roll') {
+    return { error: 'Move a highlighted pawn first.' };
+  }
+
+  const rolled = crypto.randomInt(1, 7);
+  const opp = seat === 0 ? 1 : 0;
+  const prevSixes = Number.isInteger(state.consecutiveSixes) ? state.consecutiveSixes : 0;
+
+  // Classic rule: 3 consecutive sixes forfeit the turn
+  if (rolled === 6 && prevSixes + 1 >= 3) {
+    const lastEvent = {
+      type: 'roll',
+      seat,
+      dice: rolled,
+      movableTokens: [],
+      autoMoved: false,
+      forfeited: true,
+      passed: true,
+      nextTurn: opp,
+    };
+    const nextState = {
+      ...state,
+      turnSeat: opp,
+      phase: 'roll',
+      dice: null,
+      lastDice: rolled,
+      movableTokens: [],
+      consecutiveSixes: 0,
+      lastEvent,
+      moveCount: (state.moveCount || 0) + 1,
+    };
+    return { state: nextState, event: lastEvent };
+  }
+
+  const nextSixes = rolled === 6 ? prevSixes + 1 : 0;
+  const movableTokens = getMovableTokens(state.tokens[seat], rolled);
+
+  // No legal moves -> pass turn cleanly
+  if (movableTokens.length === 0) {
+    const lastEvent = {
+      type: 'roll',
+      seat,
+      dice: rolled,
+      movableTokens: [],
+      autoMoved: false,
+      forfeited: false,
+      passed: true,
+      nextTurn: opp,
+    };
+    const nextState = {
+      ...state,
+      turnSeat: opp,
+      phase: 'roll',
+      dice: null,
+      lastDice: rolled,
+      movableTokens: [],
+      consecutiveSixes: 0,
+      lastEvent,
+      moveCount: (state.moveCount || 0) + 1,
+    };
+    return { state: nextState, event: lastEvent };
+  }
+
+  // Only one legal pawn -> auto-move immediately (like Ludo King / Ludo Club!)
+  if (movableTokens.length === 1) {
+    const rolledState = {
+      ...state,
+      consecutiveSixes: nextSixes,
+    };
+    return applyTokenMove({
+      state: rolledState,
+      seat,
+      tokenIdx: movableTokens[0],
+      dice: rolled,
+      players,
+      autoMoved: true,
+      eventType: 'roll',
+    });
+  }
+
+  const lastEvent = {
+    type: 'roll',
+    seat,
+    dice: rolled,
+    movableTokens,
+    autoMoved: false,
+    forfeited: false,
+    passed: false,
+    nextTurn: seat,
+  };
+  const nextState = {
+    ...state,
+    turnSeat: seat,
+    phase: 'move',
+    dice: rolled,
+    lastDice: rolled,
+    movableTokens,
+    consecutiveSixes: nextSixes,
+    lastEvent,
+    moveCount: (state.moveCount || 0) + 1,
+  };
+
+  return { state: nextState, event: lastEvent };
+}
+
+function handleMove({ state, seat, payload, players }) {
+  if (state.phase !== 'move') {
+    return { error: 'Roll the dice first.' };
+  }
+
+  const tokenIdx = payload?.tokenIdx;
+  const dice = state.dice;
+
+  if (!Number.isInteger(tokenIdx) || tokenIdx < 0 || tokenIdx >= state.tokens[seat].length) {
+    return { error: 'Invalid pawn selected.' };
+  }
+  if (!Number.isInteger(dice) || dice < 1 || dice > 6) {
+    return { error: 'Roll the dice first.' };
+  }
+
+  const movableTokens = getMovableTokens(state.tokens[seat], dice);
+  if (!movableTokens.includes(tokenIdx)) {
+    return { error: 'That pawn cannot move with the current roll.' };
+  }
+
+  return applyTokenMove({
+    state,
+    seat,
+    tokenIdx,
+    dice,
+    players,
+    autoMoved: false,
+    eventType: 'move',
+  });
+}
+
+function handleSetColor({ state, seat, payload }) {
+  const color = typeof payload?.color === 'string' ? payload.color.trim().toLowerCase() : '';
+  if (!VALID_COLORS.includes(color)) {
+    return { error: 'Please pick a valid color.' };
+  }
+
+  const colors = getColors(state);
+  const opp = seat === 0 ? 1 : 0;
+
+  if (colors[seat] === color) {
+    return { state, event: { type: 'color', seat, color } };
+  }
+  if (colors[opp] === color) {
+    return { error: 'Your partner is already using that color!' };
+  }
+
+  colors[seat] = color;
+  const nextState = {
+    ...state,
+    colors,
+  };
+  return {
+    state: nextState,
+    undoable: false,
+    event: { type: 'color', seat, color },
+  };
+}
+
 function handleAction({ state, seat, action, payload, players } = {}) {
   if (!state || state.status !== 'playing') {
     return { error: 'Game is already over.' };
@@ -342,12 +453,18 @@ function handleAction({ state, seat, action, payload, players } = {}) {
   if (seat !== 0 && seat !== 1) {
     return { error: 'Invalid player seat.' };
   }
+
+  // Players can change their color preference anytime during a match (with conflict enforcement)
+  if (action === 'setColor') {
+    return handleSetColor({ state, seat, payload });
+  }
+
   if (state.turnSeat !== seat) {
     return { error: 'Not your turn.' };
   }
 
   if (action === 'roll') {
-    return handleRoll({ state, seat });
+    return handleRoll({ state, seat, players });
   }
   if (action === 'move') {
     return handleMove({ state, seat, payload, players });
@@ -364,8 +481,8 @@ module.exports = {
   meta: {
     id: 'ludo',
     name: 'Ludo',
-    tagline: 'Roll dice, race home & bump your partner’s tokens',
-    description: 'Classic 2-player Ludo on opposite corners with Quick 2-token and Classic 4-token modes.',
+    tagline: 'Roll the 3D die, race home & bump your partner’s pawns',
+    description: 'Classic 2-player Ludo with custom pawn colors, auto-move, 3D dice, and Quick 2-pawn or Classic 4-pawn modes.',
     icon: '🎲',
     accent: 'coral',
     category: ['Board', 'Classic'],
@@ -375,17 +492,35 @@ module.exports = {
     supportsTimer: true,
     order: 13,
   },
-  defaultSettings: { tokensPerPlayer: DEFAULT_TOKENS_PER_PLAYER },
+  defaultSettings: {
+    tokensPerPlayer: DEFAULT_TOKENS_PER_PLAYER,
+    starterColor: DEFAULT_COLORS[0],
+  },
   settingSchema: [
     {
       key: 'tokensPerPlayer',
-      label: 'Tokens',
+      label: 'Pawns',
       options: [
         { value: 2, label: '2 (Quick)' },
         { value: 4, label: '4 (Classic)' },
       ],
     },
+    {
+      key: 'starterColor',
+      label: 'Host Color',
+      options: [
+        { value: 'red', label: 'Ruby Red' },
+        { value: 'blue', label: 'Royal Blue' },
+        { value: 'green', label: 'Emerald' },
+        { value: 'yellow', label: 'Solar Gold' },
+        { value: 'purple', label: 'Amethyst' },
+        { value: 'pink', label: 'Rose' },
+      ],
+    },
   ],
+  VALID_COLORS,
+  DEFAULT_COLORS,
+  OPPOSITE_COLOR,
   SAFE_SQUARES,
   GLOBAL_PATH_COORDS,
   HOME_STRETCH_COORDS,

@@ -302,7 +302,7 @@ function scheduleVictoryReveal() {
   if (state.victoryTimer) return;
   const gameId = state.room?.game?.id;
   // Brief pause on dice/animation games so players see their winning move land first
-  const delay = gameId === 'snakesladders' || gameId === 'ludo' ? 680 : 380;
+  const delay = gameId === 'ludo' ? 1500 : gameId === 'snakesladders' ? 680 : 380;
   state.victoryTimer = setTimeout(() => {
     state.victoryTimer = null;
     if (state.room?.status === 'finished' && !state.victoryDismissed) {
