@@ -308,6 +308,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  isolation: isolate;
+  overflow: hidden;
 }
 
 .ld-color-swatches {
@@ -469,6 +471,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  isolation: isolate;
+  overflow: hidden;
 }
 
 [data-mode="dark"] .ld-board-card {
@@ -492,11 +496,12 @@
   display: block;
   touch-action: manipulation;
   overflow: visible;
+  border-radius: 16px;
 }
 
-/* Board SVG Surfaces */
+/* Board SVG Surfaces (solid CSS fills — no url(#...) in external stylesheet) */
 .ld-frame {
-  fill: url(#ld-frame-grad);
+  fill: #E7D9C2;
   stroke: #C6B18E;
   stroke-width: 2.2;
 }
@@ -508,7 +513,7 @@
 }
 
 [data-mode="dark"] .ld-frame {
-  fill: url(#ld-frame-grad-dark);
+  fill: #2B2F3B;
   stroke: #494F60;
 }
 
@@ -610,7 +615,6 @@
 /* Sculpted 3D Pawns */
 .ld-token {
   transition: transform 0.2s cubic-bezier(0.22, 1.2, 0.36, 1);
-  will-change: transform;
 }
 
 .ld-token-inner {
@@ -718,6 +722,7 @@
 .ld-dock {
   width: 100%;
   max-width: 564px;
+  isolation: isolate;
 }
 
 .ld-dock-card {
@@ -807,6 +812,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  isolation: isolate;
+  overflow: hidden;
 }
 
 .ld-dice-glow {

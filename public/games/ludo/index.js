@@ -581,28 +581,6 @@ function renderBanner(state, ctx, override = null) {
 function buildDefs(svg) {
   const defs = svgEl('defs', {}, svg);
 
-  // Soft board tile shadow
-  const tileDrop = svgEl('filter', { id: 'ld-tile-shadow', x: '-10%', y: '-10%', width: '125%', height: '130%' }, defs);
-  svgEl('feDropShadow', { dx: 0, dy: 1.4, stdDeviation: 1.1, 'flood-color': '#2B1F12', 'flood-opacity': '0.16' }, tileDrop);
-
-  // Deep yard cushion shadow
-  const cardDrop = svgEl('filter', { id: 'ld-card-shadow', x: '-15%', y: '-15%', width: '135%', height: '140%' }, defs);
-  svgEl('feDropShadow', { dx: 0, dy: 4, stdDeviation: 4, 'flood-color': '#1A1410', 'flood-opacity': '0.2' }, cardDrop);
-
-  // Medallion glow
-  const medDrop = svgEl('filter', { id: 'ld-med-shadow', x: '-30%', y: '-30%', width: '160%', height: '160%' }, defs);
-  svgEl('feDropShadow', { dx: 0, dy: 3, stdDeviation: 3, 'flood-color': '#1A1410', 'flood-opacity': '0.28' }, medDrop);
-
-  // Board wood/walnut frame gradient
-  const frameGrad = svgEl('linearGradient', { id: 'ld-frame-grad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' }, defs);
-  svgEl('stop', { offset: '0%', 'stop-color': '#EFE5D5' }, frameGrad);
-  svgEl('stop', { offset: '55%', 'stop-color': '#E3D4BE' }, frameGrad);
-  svgEl('stop', { offset: '100%', 'stop-color': '#D2BF9F' }, frameGrad);
-
-  const darkFrameGrad = svgEl('linearGradient', { id: 'ld-frame-grad-dark', x1: '0%', y1: '0%', x2: '100%', y2: '100%' }, defs);
-  svgEl('stop', { offset: '0%', 'stop-color': '#353944' }, darkFrameGrad);
-  svgEl('stop', { offset: '100%', 'stop-color': '#21242C' }, darkFrameGrad);
-
   // Golden star metallic gradient
   const goldGrad = svgEl('linearGradient', { id: 'ld-gold-grad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' }, defs);
   svgEl('stop', { offset: '0%', 'stop-color': '#FFE680' }, goldGrad);
@@ -688,8 +666,18 @@ function drawCornerYard(parent, { seat, rowStart, colStart, colorKey, isActivePl
     }, g);
   }
 
-  // Inner cushion card
+  // Inner cushion card (lightweight offset drop shadow — zero GPU filter overhead)
   const inset = isActivePlayer ? 28 : 34;
+  if (isActivePlayer) {
+    svgEl('rect', {
+      x: x + inset,
+      y: y + inset + 4,
+      width: w - inset * 2,
+      height: w - inset * 2,
+      rx: 24,
+      fill: 'rgba(26, 20, 16, 0.2)',
+    }, g);
+  }
   svgEl('rect', {
     class: 'ld-yard-card',
     x: x + inset,
@@ -697,7 +685,7 @@ function drawCornerYard(parent, { seat, rowStart, colStart, colorKey, isActivePl
     width: w - inset * 2,
     height: w - inset * 2,
     rx: 24,
-    filter: isActivePlayer ? 'url(#ld-card-shadow)' : undefined,
+    fill: '#FFFDF8',
     opacity: isActivePlayer ? '1' : '0.84',
   }, g);
 
@@ -794,7 +782,7 @@ function drawTrackBoard(svg, state, ctx) {
 
   buildDefs(svg);
 
-  // Outer warm board bezel
+  // Outer warm board bezel (explicit fallback fill prevents black rect if CSS is delayed/stale)
   svgEl('rect', {
     class: 'ld-frame',
     x: 0,
@@ -802,6 +790,7 @@ function drawTrackBoard(svg, state, ctx) {
     width: BOARD_SIZE,
     height: BOARD_SIZE,
     rx: 22,
+    fill: '#E7D9C2',
   }, svg);
 
   // Crisp inner track bed
@@ -812,6 +801,7 @@ function drawTrackBoard(svg, state, ctx) {
     width: BOARD_SIZE - 12,
     height: BOARD_SIZE - 12,
     rx: 18,
+    fill: '#FAF5EB',
   }, svg);
 
   // 4 Corner Yards (full balanced classic board!)
@@ -859,6 +849,15 @@ function drawTrackBoard(svg, state, ctx) {
       const cx = (c + 0.5) * CELL;
       const cy = (r + 0.5) * CELL;
       svgEl('rect', {
+        x: c * CELL + 2,
+        y: r * CELL + 3.5,
+        width: CELL - 4,
+        height: CELL - 4,
+        rx: 7,
+        fill: m.deep,
+        opacity: '0.28',
+      }, cellsGroup);
+      svgEl('rect', {
         class: `ld-cell is-stretch p${seat}`,
         x: c * CELL + 2,
         y: r * CELL + 2,
@@ -868,7 +867,6 @@ function drawTrackBoard(svg, state, ctx) {
         fill: `url(#ld-lane-${colorKey})`,
         stroke: m.dark,
         'stroke-width': 1.15,
-        filter: 'url(#ld-tile-shadow)',
       }, cellsGroup);
 
       // Glossy top sheen inside colored home lane tile
@@ -910,6 +908,15 @@ function drawTrackBoard(svg, state, ctx) {
       const m = isStart0 ? m0 : m1;
       const ck = isStart0 ? c0 : c1;
       svgEl('rect', {
+        x: x + 2,
+        y: y + 3.5,
+        width: CELL - 4,
+        height: CELL - 4,
+        rx: 8,
+        fill: m.deep,
+        opacity: '0.32',
+      }, cellsGroup);
+      svgEl('rect', {
         class: `ld-cell is-start p${isStart0 ? 0 : 1}`,
         x: x + 2,
         y: y + 2,
@@ -919,7 +926,6 @@ function drawTrackBoard(svg, state, ctx) {
         fill: `url(#ld-yard-${ck})`,
         stroke: m.deep,
         'stroke-width': 1.4,
-        filter: 'url(#ld-tile-shadow)',
       }, cellsGroup);
       svgEl('polygon', {
         points: starPoints(cx, cy, 12.2, 5.4, 5),
@@ -930,13 +936,21 @@ function drawTrackBoard(svg, state, ctx) {
     }
 
     svgEl('rect', {
+      x: x + 2,
+      y: y + 3.4,
+      width: CELL - 4,
+      height: CELL - 4,
+      rx: 7,
+      fill: 'rgba(43, 31, 18, 0.12)',
+    }, cellsGroup);
+    svgEl('rect', {
       class: `ld-cell${isSafe ? ' is-safe' : ''}`,
       x: x + 2,
       y: y + 2,
       width: CELL - 4,
       height: CELL - 4,
       rx: 7,
-      filter: 'url(#ld-tile-shadow)',
+      fill: isSafe ? '#FFF5DA' : '#FFFDF9',
     }, cellsGroup);
 
     // Home-stretch turn entry arrow indicators
@@ -994,6 +1008,7 @@ function drawTrackBoard(svg, state, ctx) {
     width: 3 * CELL - 2,
     height: 3 * CELL - 2,
     rx: 8,
+    fill: '#FFFDF9',
   }, centerGroup);
 
   // Neutral filler left & right triangles matching unused corners
@@ -1029,12 +1044,17 @@ function drawTrackBoard(svg, state, ctx) {
   // Ornate central crown/star jewel medallion
   svgEl('circle', {
     cx: mid,
+    cy: mid + 2.5,
+    r: 17.5,
+    fill: 'rgba(26, 20, 16, 0.22)',
+  }, centerGroup);
+  svgEl('circle', {
+    cx: mid,
     cy: mid,
     r: 17,
     fill: 'url(#ld-jewel-grad)',
     stroke: '#D99B26',
     'stroke-width': 2.6,
-    filter: 'url(#ld-med-shadow)',
   }, centerGroup);
   svgEl('polygon', {
     points: starPoints(mid, mid, 10.5, 4.8, 8),
