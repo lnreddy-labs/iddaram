@@ -31,6 +31,8 @@ const state = {
   activeFilter: 'All',
   mountedGameId: null,
   mountedModule: null,
+  mountingGameId: null,
+  mountSeq: 0,
   loadedCss: new Set(),
   chatOpen: false,
   unreadChat: 0,
@@ -906,6 +908,8 @@ async function ensureGameModule(gameId) {
 }
 
 function unmountCurrentGame() {
+  state.mountSeq += 1;
+  state.mountingGameId = null;
   if (state.mountedModule && typeof state.mountedModule.unmount === 'function') {
     try { state.mountedModule.unmount(); } catch (_) {}
   }
@@ -961,16 +965,23 @@ async function syncGameMount(lastEvent) {
   if (!g) return;
   const mount = $('game-mount');
   if (state.mountedGameId !== g.id) {
+    if (state.mountingGameId === g.id) return;
     unmountCurrentGame();
+    const seq = ++state.mountSeq;
+    state.mountingGameId = g.id;
     mount.innerHTML = `<div class="card" style="text-align:center;color:var(--ink-muted);">Loading ${escapeHtml(g.meta?.name || g.id)}…</div>`;
     try {
       const mod = await ensureGameModule(g.id);
-      if (state.room?.game?.id !== g.id) return;
+      if (seq !== state.mountSeq || state.room?.game?.id !== g.id) return;
+      const latestGame = state.room.game;
       mount.innerHTML = '';
-      state.mountedGameId = g.id;
+      state.mountingGameId = null;
+      state.mountedGameId = latestGame.id;
       state.mountedModule = mod;
-      mod.mount(mount, makeGameContext(), g.state, g.meta);
+      mod.mount(mount, makeGameContext(), latestGame.state, latestGame.meta);
     } catch (err) {
+      if (seq !== state.mountSeq) return;
+      state.mountingGameId = null;
       console.error('Failed to mount game', g.id, err);
       mount.innerHTML = `<div class="card">Could not load game <code>${escapeHtml(g.id)}</code>.</div>`;
     }

@@ -243,7 +243,7 @@ function render(gameState, ctx) {
   lastCtx = ctx;
 
   const size = gameState.size || 5;
-  if (!dom || builtSize !== size) {
+  if (!dom || builtSize !== size || !root.contains(dom.boardEl)) {
     buildShell(size);
   }
 
@@ -421,6 +421,7 @@ function handleFeedback(gameState, event, ctx) {
 
 export default {
   mount(container, ctx, gameState) {
+    this.unmount();
     root = container;
     pendingMove = false;
     recentKeys = new Set();

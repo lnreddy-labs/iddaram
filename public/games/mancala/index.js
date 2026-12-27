@@ -372,7 +372,7 @@ function applyPreviewClasses(preview) {
 
 function ensureBoardDOM(state, ctx) {
   const mySeat = ctx?.mySeat ?? 0;
-  if (boardEl && builtMySeat === mySeat) return;
+  if (boardEl && builtMySeat === mySeat && boardHost && boardHost.contains(boardEl)) return;
 
   builtMySeat = mySeat;
   pitNodes.clear();
@@ -616,6 +616,7 @@ function playFeedback(state, event, ctx) {
 
 export default {
   mount(container, ctx, state) {
+    this.unmount();
     rootEl = el('div', { className: 'mc-wrap' }, container);
     hudEl = el('div', { className: 'mc-hud' }, rootEl);
     bannerEl = el('div', { className: 'mc-banner is-hidden' }, rootEl);

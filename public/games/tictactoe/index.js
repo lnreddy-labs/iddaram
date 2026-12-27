@@ -491,7 +491,7 @@ function render(state, event, ctx, { isInitialMount = false } = {}) {
   currentCtx = ctx;
 
   const mode = state.mode === 'ultimate' ? 'ultimate' : 'classic';
-  if (!dom || builtMode !== mode) {
+  if (!dom || builtMode !== mode || !rootEl.contains(dom.boardEl)) {
     buildShell(mode);
   }
 
@@ -575,6 +575,7 @@ function onClick(e) {
 
 export default {
   mount(container, ctx, state) {
+    this.unmount();
     rootEl = container;
     pendingClickLock = false;
     lastAnimatedMoveKey = null;

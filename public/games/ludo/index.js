@@ -1261,7 +1261,7 @@ function ensurePersistentBoard(state, ctx) {
   const p0Name = getPlayer(ctx, 0).name;
   const p1Name = getPlayer(ctx, 1).name;
   const sig = `${count}:${c0}:${c1}:${p0Name}:${p1Name}`;
-  if (boardSvg && builtBoardSig === sig) return;
+  if (boardSvg && builtBoardSig === sig && boardHost && boardHost.contains(boardSvg)) return;
 
   builtBoardSig = sig;
   tokenNodes.clear();
@@ -1829,6 +1829,7 @@ function handleStateUpdate(state, event, ctx) {
 
 export default {
   mount(container, ctx, state) {
+    this.unmount();
     rootEl = el('div', { className: 'ld-wrap' }, container);
     const hudWrap = el('div', { className: 'ld-hud-wrap' }, rootEl);
     hudEl = el('div', { className: 'ld-hud' }, hudWrap);

@@ -291,7 +291,7 @@ function render(animateClash = false) {
   if (!mountedEl || !currentState || !currentCtx) return;
   const st = currentState;
   const sig = `${st.variant}:${st.targetWins}:${st.bestOf}`;
-  if (!dom || builtSig !== sig) {
+  if (!dom || builtSig !== sig || !mountedEl.contains(dom.statusEl)) {
     buildShell(st);
   }
 
@@ -428,6 +428,7 @@ function playFeedback(state, event, ctx) {
 
 export default {
   mount(container, ctx, state) {
+    this.unmount();
     mountedEl = container;
     currentCtx = ctx;
     currentState = state;

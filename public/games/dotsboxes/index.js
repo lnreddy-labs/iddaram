@@ -181,7 +181,7 @@ function renderBonusBanner(state, ctx) {
 }
 
 function ensureBoardSvg(size) {
-  if (boardSvg && builtSize === size) return;
+  if (boardSvg && builtSize === size && boardHost && boardHost.contains(boardSvg)) return;
   builtSize = size;
   boxNodes.clear();
   edgeNodes.clear();
@@ -463,6 +463,7 @@ function playFeedback(state, event, ctx) {
 
 export default {
   mount(container, ctx, state) {
+    this.unmount();
     rootEl = el('div', { className: 'db-wrap' }, container);
     hudEl = el('div', { className: 'db-hud' }, rootEl);
     bonusEl = el('div', { className: 'db-bonus-banner is-hidden' }, rootEl);
