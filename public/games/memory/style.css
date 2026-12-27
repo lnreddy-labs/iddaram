@@ -583,6 +583,23 @@
   font-size: clamp(1.18rem, 3.2vw, 1.85rem);
 }
 
+.mm-deck-numbers .mm-card-symbol {
+  font-family: var(--font-display, var(--font-sans));
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  font-size: clamp(1.65rem, 5vw, 2.55rem);
+}
+
+.mm-grid-4x5.mm-deck-numbers .mm-card-symbol {
+  font-size: clamp(1.45rem, 4.2vw, 2.2rem);
+}
+
+.mm-grid-6x6.mm-deck-numbers .mm-card-symbol {
+  font-size: clamp(1.12rem, 3vw, 1.65rem);
+}
+
 /* Currently Flipped (1st card awaiting 2nd flip) */
 .mm-card.is-active-flip .mm-card-front {
   border-color: var(--gold);

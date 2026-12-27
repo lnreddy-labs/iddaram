@@ -2,12 +2,20 @@ const DECK_LABELS = {
   cozy: 'Cozy Café',
   animals: 'Cute Animals',
   food: 'Tasty Snacks',
+  wardrobe: 'Wardrobe & Glam',
+  numbers: 'Numbers',
+  travel: 'Travel & Places',
+  nature: 'Flowers & Nature',
 };
 
 const DECK_CRESTS = {
   cozy: '✦',
   animals: '🐾',
   food: '★',
+  wardrobe: '💎',
+  numbers: '#',
+  travel: '✈',
+  nature: '✿',
 };
 
 const MISMATCH_HOLD_MS = 900;
@@ -216,7 +224,7 @@ function ensureGrid(state) {
 
   const gridEl = ui.grid;
   gridEl.innerHTML = '';
-  gridEl.className = `mm-grid mm-grid-${state.gridSize || '4x4'}`;
+  gridEl.className = `mm-grid mm-grid-${state.gridSize || '4x4'} mm-deck-${state.deck || 'cozy'}`;
   gridEl.style.setProperty('--mm-cols', String(state.cols || 4));
   gridEl.style.setProperty('--mm-rows', String(state.rows || 4));
 

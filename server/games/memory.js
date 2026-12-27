@@ -24,6 +24,26 @@ const DECKS = {
     '🍦', '🍪', '🍉', '🥨', '🥞', '🍜',
     '🍔', '🍒', '🧁', '🍿', '🥟', '🥭',
   ],
+  wardrobe: [
+    '👗', '🥻', '👘', '💄', '💍', '📿',
+    '👑', '👠', '👢', '👜', '👛', '👒',
+    '🕶️', '💅', '🧥', '👖', '👚', '💎',
+  ],
+  numbers: [
+    '1', '2', '3', '4', '5', '6',
+    '7', '8', '9', '10', '11', '12',
+    '13', '14', '15', '16', '17', '18',
+  ],
+  travel: [
+    '✈️', '🚀', '⛵', '🚂', '🏖️', '🏔️',
+    '🗼', '🗽', '🎡', '🏕️', '🗺️', '🧭',
+    '🧳', '📸', '🌴', '🌅', '🏰', '🎈',
+  ],
+  nature: [
+    '🌹', '🌻', '🌷', '🌺', '🪷', '🌼',
+    '🍀', '🌵', '🍄', '🌈', '☀️', '⭐',
+    '🌊', '🔥', '❄️', '🍁', '🌿', '🦋',
+  ],
 };
 
 const ALLOWED_GRID_SIZES = Object.keys(GRID_CONFIGS);
@@ -51,6 +71,10 @@ const SETTING_SCHEMA = [
       { value: 'cozy', label: 'Cozy Café' },
       { value: 'animals', label: 'Cute Animals' },
       { value: 'food', label: 'Tasty Snacks' },
+      { value: 'wardrobe', label: 'Wardrobe & Glam' },
+      { value: 'numbers', label: 'Numbers' },
+      { value: 'travel', label: 'Travel & Places' },
+      { value: 'nature', label: 'Flowers & Nature' },
     ],
   },
 ];

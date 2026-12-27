@@ -69,12 +69,23 @@ test('memory plugin exports required metadata, defaults, and settingSchema', () 
   });
 });
 
-test('all 3 grid sizes (4x4, 4x5, 6x6) and decks generate exact valid card pairs', () => {
+test('all 3 grid sizes (4x4, 4x5, 6x6) and all decks generate exact valid card pairs', () => {
   const cases = [
     { gridSize: '4x4', deck: 'cozy', expectedCards: 16, expectedPairs: 8, rows: 4, cols: 4 },
     { gridSize: '4x5', deck: 'animals', expectedCards: 20, expectedPairs: 10, rows: 4, cols: 5 },
     { gridSize: '6x6', deck: 'food', expectedCards: 36, expectedPairs: 18, rows: 6, cols: 6 },
+    { gridSize: '6x6', deck: 'wardrobe', expectedCards: 36, expectedPairs: 18, rows: 6, cols: 6 },
+    { gridSize: '6x6', deck: 'numbers', expectedCards: 36, expectedPairs: 18, rows: 6, cols: 6 },
+    { gridSize: '6x6', deck: 'travel', expectedCards: 36, expectedPairs: 18, rows: 6, cols: 6 },
+    { gridSize: '6x6', deck: 'nature', expectedCards: 36, expectedPairs: 18, rows: 6, cols: 6 },
   ];
+
+  // Every deck must have at least 18 unique symbols to support 6x6 boards
+  for (const deckKey of memory.ALLOWED_DECKS) {
+    const pool = memory.DECKS[deckKey];
+    assert.ok(Array.isArray(pool) && pool.length >= 18, `Deck ${deckKey} has >= 18 symbols`);
+    assert.equal(new Set(pool).size, pool.length, `Deck ${deckKey} has all unique symbols`);
+  }
 
   for (const cfg of cases) {
     const state = memory.initState({
