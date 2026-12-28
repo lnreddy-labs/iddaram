@@ -158,6 +158,10 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
     socket.on('room:addBot', (payload = {}, cb) => {
       try {
         const player = resolvePlayerByToken(payload.code, payload.token);
+        const payloadUid = typeof payload.uid === 'string' && payload.uid.trim() ? payload.uid.trim().slice(0, 128) : null;
+        if (player && !isSignedIn(player) && payloadUid) {
+          player.uid = payloadUid;
+        }
         if (player && !isSignedIn(player)) {
           if (typeof cb === 'function') {
             cb({ ok: false, error: 'Sign in with Google to play against Iddaram Bot.', code: 'AUTH_REQUIRED' });
