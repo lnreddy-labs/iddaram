@@ -74,9 +74,25 @@ function cloneState(obj) {
 class HubRoomManager {
   constructor(registry, options = {}) {
     this.registry = registry;
+    this.botRegistry = options.botRegistry || null;
+    this.hasBotFn = typeof options.hasBotFn === 'function'
+      ? options.hasBotFn
+      : (this.botRegistry ? (id) => this.botRegistry.has(id) : null);
     this.rooms = new Map();
     this.socketToRoom = new Map(); // socketId -> { code, seat }
     this.nowFn = options.nowFn || (() => Date.now());
+  }
+
+  _checkBotSupport(gameId) {
+    const plugin = this.registry.get(gameId);
+    if (!plugin) return { error: 'Unknown game selected.' };
+    if (plugin.meta?.supportsBot === false) {
+      return { error: 'This game requires 2 players.' };
+    }
+    if (this.hasBotFn && !this.hasBotFn(gameId)) {
+      return { error: 'Bot opponent coming soon for this game.' };
+    }
+    return null;
   }
 
   _touch(room) {
@@ -176,10 +192,8 @@ class HubRoomManager {
   } = {}) {
     const validGame = preferredGameId && this.registry.has(preferredGameId) ? preferredGameId : null;
     if (validGame) {
-      const plugin = this.registry.get(validGame);
-      if (plugin?.meta?.supportsBot === false) {
-        return { error: 'This game requires 2 players.' };
-      }
+      const botErr = this._checkBotSupport(validGame);
+      if (botErr) return botErr;
     }
 
     const diff = normalizeDifficulty(difficulty);
@@ -222,8 +236,8 @@ class HubRoomManager {
 
     const diff = normalizeDifficulty(difficulty);
     if (room.selectedGameId) {
-      const plugin = this.registry.get(room.selectedGameId);
-      if (plugin?.meta?.supportsBot === false) {
+      const botErr = this._checkBotSupport(room.selectedGameId);
+      if (botErr) {
         room.selectedGameId = null;
         room.gameSettings = {};
       }
@@ -365,8 +379,9 @@ class HubRoomManager {
     if (!plugin) {
       return { error: 'Unknown game selected.' };
     }
-    if (room.isBotRoom && plugin.meta?.supportsBot === false) {
-      return { error: 'This game requires 2 players.' };
+    if (room.isBotRoom) {
+      const botErr = this._checkBotSupport(gameId);
+      if (botErr) return botErr;
     }
     room.selectedGameId = gameId;
     room.gameSettings = this._normalizeSettings(gameId, settings || {});
@@ -401,8 +416,9 @@ class HubRoomManager {
     if (!plugin) {
       return { error: 'Please pick a game first.' };
     }
-    if (room.isBotRoom && plugin.meta?.supportsBot === false) {
-      return { error: 'This game requires 2 players.' };
+    if (room.isBotRoom) {
+      const botErr = this._checkBotSupport(targetId);
+      if (botErr) return botErr;
     }
 
     const normalizedSettings = settings

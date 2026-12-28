@@ -433,3 +433,60 @@ test('socketHandlers wires room:createBot, room:addBot, room:setBotDifficulty, a
     clearInterval(timerInterval);
   }
 });
+
+test('Missing bot plugin guard rejects botless games and keeps isBotThinking false', () => {
+  const registry = new GameRegistry('/nonexistent');
+  registry.register(createMockGame('hasbot'));
+  registry.register(createMockGame('nobot')); // supportsBot is undefined (not false), but no bot plugin!
+  registry.register(createMockGame('sketch', { supportsBot: false }));
+
+  const botRegistry = new BotRegistry('/nonexistent');
+  botRegistry.register({
+    id: 'hasbot',
+    chooseAction: () => ({ action: 'score', payload: {}, delayMs: 25 }),
+  });
+
+  const rooms = new HubRoomManager(registry, { botRegistry });
+
+  // createBotRoom distinguishes 2P-only vs missing bot plugin
+  assert.equal(
+    rooms.createBotRoom({ hostName: 'A', preferredGameId: 'sketch', socketId: 's0' }).error,
+    'This game requires 2 players.'
+  );
+  assert.equal(
+    rooms.createBotRoom({ hostName: 'A', preferredGameId: 'nobot', socketId: 's0' }).error,
+    'Bot opponent coming soon for this game.'
+  );
+
+  // Valid bot room still rejects selecting/starting botless game
+  const { room, player } = rooms.createBotRoom({ hostName: 'A', preferredGameId: 'hasbot', socketId: 's0' });
+  assert.equal(
+    rooms.selectGame(room.code, player.token, 'nobot').error,
+    'Bot opponent coming soon for this game.'
+  );
+  assert.equal(
+    rooms.startGame(room.code, player.token, 'nobot').error,
+    'Bot opponent coming soon for this game.'
+  );
+
+  // addBotToRoom clears pre-selected botless game
+  const waiting = rooms.createRoom({ hostName: 'B', preferredGameId: 'nobot', socketId: 's1' });
+  const converted = rooms.addBotToRoom(waiting.room.code, waiting.player.token);
+  assert.equal(converted.room.isBotRoom, true);
+  assert.equal(converted.room.selectedGameId, null);
+
+  // BotRunner: if a botless game is somehow active, scheduleIfBotTurn returns false and isBotThinking stays false
+  const runner = new BotRunner({ rooms, registry, botRegistry });
+  const unguardedRooms = new HubRoomManager(registry);
+  const { room: rawRoom, player: rawP0 } = unguardedRooms.createBotRoom({
+    hostName: 'C',
+    preferredGameId: 'nobot',
+    socketId: 's2',
+  });
+  unguardedRooms.startGame(rawRoom.code, rawP0.token, 'nobot');
+  unguardedRooms.handleGameAction(rawRoom.code, rawP0.token, 'score'); // turn -> bot seat 1
+  const scheduled = runner.scheduleIfBotTurn(rawRoom);
+  assert.equal(scheduled, false);
+  assert.equal(runner.isBotThinking(rawRoom.code), false);
+  runner.cancelAll();
+});

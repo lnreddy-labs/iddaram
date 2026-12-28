@@ -1716,7 +1716,7 @@ function renderScoreboardInto(el) {
   const turnSeat = r.status === 'playing' ? r.game?.state?.turnSeat : null;
 
   const isBotPlayer = (p) => Boolean(p?.isBot || (r.isBotRoom && p?.seat === 1));
-  const isBotThinking = (p) => Boolean(isBotPlayer(p) && r.status === 'playing' && (r.botThinking || turnSeat === p.seat));
+  const isBotThinking = (p) => Boolean(isBotPlayer(p) && r.status === 'playing' && r.botThinking);
 
   const statusText = (p) => {
     if (!r.players[p.seat]) return 'Invite pending';
@@ -1783,11 +1783,33 @@ function getFilteredGames() {
   return state.games.filter((g) => (g.category || []).includes(state.activeFilter));
 }
 
+function getBotAvailability(g) {
+  if (g?.supportsBot === false) {
+    return {
+      available: false,
+      badge: '2 players',
+      modalBadge: '2P only',
+      reason: 'This game requires 2 players',
+      tagClass: 'tag-2p',
+    };
+  }
+  if (g?.hasBot === false) {
+    return {
+      available: false,
+      badge: 'Bot soon',
+      modalBadge: 'Bot soon',
+      reason: 'Bot opponent coming soon for this game',
+      tagClass: 'tag-bot-soon',
+    };
+  }
+  return { available: true, badge: '', modalBadge: '', reason: '', tagClass: '' };
+}
+
 function buildGameCardHtml(g, { showFav = false, selected = false, isFav = false, cta = 'Play →', inBotRoom = false } = {}) {
   const tags = (g.category || []).slice(0, 1).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
-  const twoPlayersOnly = g.supportsBot === false;
+  const botAvail = getBotAvailability(g);
   return `
-    <div class="game-card${selected ? ' selected' : ''}${inBotRoom && twoPlayersOnly ? ' is-bot-unsupported' : ''}" data-game-id="${g.id}" role="button" tabindex="0">
+    <div class="game-card${selected ? ' selected' : ''}${inBotRoom && !botAvail.available ? ' is-bot-unsupported' : ''}" data-game-id="${g.id}" role="button" tabindex="0">
       <div class="game-card-top">
         <div class="game-icon game-art-wrap accent-${escapeHtml(g.accent || 'coral')}">${gameArtHtml(g)}</div>
         ${showFav ? `<button type="button" class="fav-btn${isFav ? ' active' : ''}" data-fav="${g.id}" aria-label="Toggle favorite">${isFav ? '★' : '☆'}</button>` : ''}
@@ -1799,9 +1821,9 @@ function buildGameCardHtml(g, { showFav = false, selected = false, isFav = false
       <div class="game-meta-row">
         <div class="game-tags">
           <span class="tag">⏱ ${escapeHtml(g.duration || '3 min')}</span>
-          ${twoPlayersOnly ? '<span class="tag tag-2p">2 players</span>' : tags}
+          ${!botAvail.available ? `<span class="tag ${botAvail.tagClass}">${escapeHtml(botAvail.badge)}</span>` : tags}
         </div>
-        <span class="card-play-cta">${inBotRoom && twoPlayersOnly ? '2P only' : cta}</span>
+        <span class="card-play-cta">${inBotRoom && !botAvail.available ? escapeHtml(botAvail.modalBadge) : cta}</span>
       </div>
     </div>
   `;
@@ -1971,17 +1993,17 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
   });
 
   const isBotRoom = Boolean(state.room?.isBotRoom);
-  const supportsBot = meta.supportsBot !== false;
+  const botAvail = getBotAvailability(meta);
   const activeDiff = normalizeBotDifficulty(isBotRoom ? state.room?.botDifficulty : getBotDifficulty());
 
   const botSection = $('setup-bot-section');
   if (botSection) {
     botSection.classList.remove('hidden');
-    if (!supportsBot) {
+    if (!botAvail.available) {
       botSection.innerHTML = `
         <div class="setup-bot-row">
           <span class="setup-bot-label">🤖 Bot Mode</span>
-          <span class="setup-bot-only-badge">2 players only</span>
+          <span class="setup-bot-only-badge${meta.supportsBot !== false ? ' is-soon' : ''}" title="${escapeHtml(botAvail.reason)}">${escapeHtml(botAvail.modalBadge)}</span>
         </div>
       `;
     } else {
@@ -2032,9 +2054,9 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
       });
     });
   } else if (isBotRoom) {
-    $('setup-actions').innerHTML = supportsBot
+    $('setup-actions').innerHTML = botAvail.available
       ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} vs Bot →</button>`
-      : `<button type="button" class="btn btn-soft btn-lg" disabled style="flex:1;">2 players only</button>`;
+      : `<button type="button" class="btn btn-soft btn-lg" disabled title="${escapeHtml(botAvail.reason)}" style="flex:1;">${escapeHtml(botAvail.modalBadge)}</button>`;
 
     $('modal-start-btn')?.addEventListener('click', () => {
       audio.pop();
@@ -2047,7 +2069,7 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
     const primaryBtn = ready
       ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
       : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for friend…</button>`;
-    const vsBotBtn = `<button type="button" class="btn btn-bot btn-lg" id="modal-play-bot-btn" ${supportsBot ? '' : 'disabled title="This game requires 2 players"'}><span aria-hidden="true">🤖</span> vs Bot</button>`;
+    const vsBotBtn = `<button type="button" class="btn btn-bot btn-lg" id="modal-play-bot-btn" ${botAvail.available ? '' : `disabled title="${escapeHtml(botAvail.reason)}"`}><span aria-hidden="true">🤖</span> vs Bot</button>`;
     $('setup-actions').innerHTML = `${primaryBtn}${vsBotBtn}`;
 
     $('modal-start-btn')?.addEventListener('click', () => {
@@ -2059,7 +2081,7 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
     });
 
     $('modal-play-bot-btn')?.addEventListener('click', () => {
-      if (!supportsBot) return;
+      if (!botAvail.available) return;
       audio.pop();
       $('modal-game-setup').classList.add('hidden');
       const diff = getBotDifficulty();
@@ -2538,13 +2560,14 @@ function renderRoom(lastEvent) {
     // Highlight picked game when both players are in lobby
     const pickBanner = $('partner-pick-banner');
     if (partnerPresent && pickedMeta) {
-      const botUnsupported = isBotRoom && pickedMeta.supportsBot === false;
+      const pickedAvail = isBotRoom ? getBotAvailability(pickedMeta) : { available: true };
+      const botUnsupported = isBotRoom && !pickedAvail.available;
       pickBanner.classList.remove('hidden');
       pickBanner.innerHTML = botUnsupported
         ? `
-          <span>${escapeHtml(pickedMeta.icon)} <strong>${escapeHtml(pickedMeta.name)}</strong> is 2 players only</span>
+          <span>${escapeHtml(pickedMeta.icon)} <strong>${escapeHtml(pickedMeta.name)}</strong> · ${escapeHtml(pickedAvail.reason)}</span>
           <div style="display:flex;gap:8px;">
-            <span class="setup-bot-only-badge">2 players only</span>
+            <span class="setup-bot-only-badge${pickedMeta.supportsBot !== false ? ' is-soon' : ''}">${escapeHtml(pickedAvail.modalBadge)}</span>
           </div>
         `
         : `

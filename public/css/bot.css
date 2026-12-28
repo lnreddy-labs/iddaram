@@ -265,7 +265,17 @@
   color: #F6C96E;
 }
 
-/* ---------- Game Card "2 players" Badge ---------- */
+.setup-bot-only-badge.is-soon {
+  background: var(--plum-soft);
+  border-color: rgba(122, 91, 168, 0.32);
+  color: var(--plum);
+}
+
+[data-mode="dark"] .setup-bot-only-badge.is-soon {
+  color: #C9B4EE;
+}
+
+/* ---------- Game Card "2 players" / "Bot soon" Badges ---------- */
 .tag-2p {
   background: var(--gold-soft);
   color: var(--gold-dark);
@@ -274,6 +284,16 @@
 
 [data-mode="dark"] .tag-2p {
   color: #F6C96E;
+}
+
+.tag-bot-soon {
+  background: var(--plum-soft);
+  color: var(--plum);
+  border: 1px solid rgba(122, 91, 168, 0.28);
+}
+
+[data-mode="dark"] .tag-bot-soon {
+  color: #C9B4EE;
 }
 
 .game-card.is-bot-unsupported {

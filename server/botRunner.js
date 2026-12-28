@@ -26,6 +26,8 @@ class BotRunner {
     this.timers = new Map();
     // Map<roomCode, number> monotonic generation counter per room to reject stale timers
     this.generations = new Map();
+    // Avoid spamming warnings when a game without a bot plugin is checked
+    this._warnedMissingBots = new Set();
   }
 
   isBotThinking(roomCode) {
@@ -96,7 +98,15 @@ class BotRunner {
 
     const gamePlugin = this.registry.get(gameId);
     const botPlugin = this.botRegistry ? this.botRegistry.get(gameId) : null;
-    if (!gamePlugin || !botPlugin) {
+    if (!gamePlugin) {
+      this.cancel(room.code);
+      return false;
+    }
+    if (!botPlugin) {
+      if (!this._warnedMissingBots.has(gameId)) {
+        this._warnedMissingBots.add(gameId);
+        console.warn(`[botRunner] No bot plugin registered for game "${gameId}".`);
+      }
       this.cancel(room.code);
       return false;
     }

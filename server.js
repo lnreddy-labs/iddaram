@@ -68,7 +68,7 @@ function createIddaramServer(options = {}) {
 
   const registry = new GameRegistry(options.gamesDir);
   const botRegistry = new BotRegistry(options.botsDir);
-  const rooms = new HubRoomManager(registry);
+  const rooms = new HubRoomManager(registry, { botRegistry });
   const store = options.store || new HistoryStore({ inMemory: options.inMemory });
   const publicDir = path.join(__dirname, 'public');
   const buildVersion = options.version || computeBuildVersion(publicDir);
@@ -200,8 +200,13 @@ function createIddaramServer(options = {}) {
   });
 
   app.get('/api/games', (_req, res) => {
+    const games = registry.listMeta().map((g) => ({
+      ...g,
+      supportsBot: g.supportsBot !== false,
+      hasBot: botRegistry.has(g.id),
+    }));
     res.json({
-      games: registry.listMeta(),
+      games,
       avatars: DEFAULT_AVATARS,
     });
   });
