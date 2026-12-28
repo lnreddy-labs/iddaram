@@ -171,7 +171,7 @@
       Keep locked controls inviting and legible (no heavy dimming).
    ============================================================================ */
 
-.is-locked {
+.is-locked:not(.tile-fav) {
   position: relative;
 }
 
@@ -223,10 +223,23 @@
   border-color: var(--p0);
 }
 
-/* Favorites: stay clearly visible and inviting */
-.fav-btn.is-locked,
+/* Favorites: keep Home .tile-fav strictly pinned to the top-right corner of the card */
 .tile-fav.is-locked {
-  opacity: 0.85;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  opacity: 0.92;
+}
+
+.fav-btn.is-locked {
+  position: relative;
+  min-width: 34px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.88;
 }
 
 .fav-btn.is-locked:hover,
@@ -240,6 +253,12 @@
 #export-history-btn.is-locked,
 label.is-locked {
   border-color: var(--border-strong);
+}
+
+#home-playlist-btn.is-locked .lock-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
 }
 
 /* Ensure touch target clarity on voice button when locked */
