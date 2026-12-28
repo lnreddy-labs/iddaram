@@ -8,8 +8,18 @@ const ROOM_CODE_LENGTH = 6;
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000; // 3 hours inactivity
 const MAX_CHAT_MESSAGES = 60;
 const TIMER_OPTIONS = [0, 15, 30, 60];
+const BOT_DIFFICULTIES = ['easy', 'medium', 'hard'];
+const DEFAULT_BOT_DIFFICULTY = 'medium';
+const BOT_NAME = 'Iddaram Bot';
+const BOT_AVATAR = '🤖';
 
 const DEFAULT_AVATARS = ['🦊', '🐻', '🐼', '🐰', '🐱', '🐶', '🐨', '🦋', '🌸', '🍓', '☕', '🌙', '⭐', '🔥', '🎮', '💖'];
+
+function normalizeDifficulty(difficulty, fallback = DEFAULT_BOT_DIFFICULTY) {
+  if (typeof difficulty !== 'string') return fallback;
+  const cleaned = difficulty.toLowerCase().trim();
+  return BOT_DIFFICULTIES.includes(cleaned) ? cleaned : fallback;
+}
 
 function sanitizeName(name, fallback = '') {
   if (typeof name !== 'string') return fallback;
@@ -112,13 +122,15 @@ class HubRoomManager {
       code,
       coupleKey: normalizeCoupleKey(coupleKey || ''),
       status: 'lobby', // 'lobby' | 'playing' | 'finished'
+      isBotRoom: false,
+      botDifficulty: null,
       players: [player],
       selectedGameId: validGame,
       gameSettings: validGame ? this._normalizeSettings(validGame, {}) : {},
       turnTimerSec: initialTimer,
       turnDeadline: null,
       turnStarterSeat: 0,
-      currentGame: null, // { id, state, previousState, startedAt, roundNumber, result }
+      currentGame: null, // { id, state, previousState, previousHumanState, startedAt, roundNumber, result }
       score: { wins: [0, 0], ties: 0, streakSeat: null, streakCount: 0, gamesPlayed: 0 },
       playlist: null, // { active, totalGames, games: [gameId], currentIndex, wins: [0,0], ties: 0 }
       pendingUndo: null, // { fromSeat }
@@ -133,6 +145,114 @@ class HubRoomManager {
       this.socketToRoom.set(socketId, { code, seat: 0 });
     }
     return { room, player };
+  }
+
+  _makeBotPlayer(difficulty) {
+    return {
+      seat: 1,
+      name: BOT_NAME,
+      avatar: BOT_AVATAR,
+      uid: null,
+      isBot: true,
+      difficulty: normalizeDifficulty(difficulty),
+      token: generateToken(),
+      socketId: null,
+      connected: true,
+      rematchReady: false,
+      joinedAt: this.nowFn(),
+    };
+  }
+
+  createBotRoom({
+    hostName,
+    hostAvatar,
+    hostUid,
+    coupleKey,
+    preferredGameId,
+    settings,
+    difficulty,
+    turnTimerSec,
+    socketId,
+  } = {}) {
+    const validGame = preferredGameId && this.registry.has(preferredGameId) ? preferredGameId : null;
+    if (validGame) {
+      const plugin = this.registry.get(validGame);
+      if (plugin?.meta?.supportsBot === false) {
+        return { error: 'This game requires 2 players.' };
+      }
+    }
+
+    const diff = normalizeDifficulty(difficulty);
+    const initialTimer = turnTimerSec !== undefined && TIMER_OPTIONS.includes(Number(turnTimerSec))
+      ? Number(turnTimerSec)
+      : 0;
+
+    const { room, player } = this.createRoom({
+      hostName,
+      hostAvatar,
+      hostUid,
+      coupleKey,
+      preferredGameId: validGame,
+      turnTimerSec: initialTimer,
+      socketId,
+    });
+
+    room.isBotRoom = true;
+    room.botDifficulty = diff;
+    if (validGame && settings && typeof settings === 'object') {
+      room.gameSettings = this._normalizeSettings(validGame, settings);
+    }
+
+    const bot = this._makeBotPlayer(diff);
+    room.players.push(bot);
+    this._touch(room);
+    return { room, player, bot };
+  }
+
+  addBotToRoom(code, token, { difficulty } = {}) {
+    const auth = this._auth(code, token);
+    if (auth.error) return auth;
+    const { room } = auth;
+    if (room.isBotRoom) {
+      return { room, bot: room.players.find((p) => p.isBot) || null };
+    }
+    if (room.players.length >= 2) {
+      return { error: 'This room already has two players.' };
+    }
+
+    const diff = normalizeDifficulty(difficulty);
+    if (room.selectedGameId) {
+      const plugin = this.registry.get(room.selectedGameId);
+      if (plugin?.meta?.supportsBot === false) {
+        room.selectedGameId = null;
+        room.gameSettings = {};
+      }
+    }
+
+    room.isBotRoom = true;
+    room.botDifficulty = diff;
+    const bot = this._makeBotPlayer(diff);
+    room.players.push(bot);
+    this._touch(room);
+    return { room, bot };
+  }
+
+  setBotDifficulty(code, token, difficulty) {
+    const auth = this._auth(code, token);
+    if (auth.error) return auth;
+    const { room } = auth;
+    if (!room.isBotRoom) {
+      return { error: 'This is not a bot room.' };
+    }
+    if (typeof difficulty !== 'string' || !BOT_DIFFICULTIES.includes(difficulty.toLowerCase().trim())) {
+      return { error: 'Invalid bot difficulty. Choose easy, medium, or hard.' };
+    }
+    const normalized = difficulty.toLowerCase().trim();
+    room.botDifficulty = normalized;
+    const bot = room.players.find((p) => p.isBot);
+    if (bot) bot.difficulty = normalized;
+    this._touch(room);
+    return { room, difficulty: normalized };
   }
 
   joinRoom({ code, name, avatar, uid, token, socketId } = {}) {
@@ -161,12 +281,17 @@ class HubRoomManager {
       }
     }
 
-    // 2. Room full
+    // 2. Block second human from joining a bot room
+    if (room.isBotRoom) {
+      return { error: 'This is a private game against Iddaram Bot.' };
+    }
+
+    // 3. Room full
     if (room.players.length >= 2) {
       return { error: 'This room already has two players.' };
     }
 
-    // 3. Join as Player 2
+    // 4. Join as Player 2
     const player = {
       seat: 1,
       name: sanitizeName(name, 'Player 2'),
@@ -236,8 +361,12 @@ class HubRoomManager {
     const auth = this._auth(code, token);
     if (auth.error) return auth;
     const { room } = auth;
-    if (!this.registry.has(gameId)) {
+    const plugin = this.registry.get(gameId);
+    if (!plugin) {
       return { error: 'Unknown game selected.' };
+    }
+    if (room.isBotRoom && plugin.meta?.supportsBot === false) {
+      return { error: 'This game requires 2 players.' };
     }
     room.selectedGameId = gameId;
     room.gameSettings = this._normalizeSettings(gameId, settings || {});
@@ -272,6 +401,9 @@ class HubRoomManager {
     if (!plugin) {
       return { error: 'Please pick a game first.' };
     }
+    if (room.isBotRoom && plugin.meta?.supportsBot === false) {
+      return { error: 'This game requires 2 players.' };
+    }
 
     const normalizedSettings = settings
       ? this._normalizeSettings(targetId, settings)
@@ -303,6 +435,7 @@ class HubRoomManager {
       id: targetId,
       state,
       previousState: null,
+      previousHumanState: null,
       starterSeat,
       roundNumber,
       startedAt: this.nowFn(),
@@ -407,6 +540,9 @@ class HubRoomManager {
 
     if (plugin.meta.supportsUndo && res.undoable !== false) {
       room.currentGame.previousState = snapshotBefore;
+      if (room.isBotRoom && !player.isBot) {
+        room.currentGame.previousHumanState = snapshotBefore;
+      }
     }
     room.currentGame.state = res.state;
     room.pendingUndo = null;
@@ -431,6 +567,22 @@ class HubRoomManager {
       finished: Boolean(finishedResult),
       result: finishedResult,
     };
+  }
+
+  handleBotAction(roomCode, action, payload, expectedGameId, expectedRoundNumber) {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.isBotRoom || room.status !== 'playing' || !room.currentGame) {
+      return { stale: true };
+    }
+    if (expectedGameId && room.currentGame.id !== expectedGameId) {
+      return { stale: true };
+    }
+    if (expectedRoundNumber !== undefined && room.currentGame.roundNumber !== expectedRoundNumber) {
+      return { stale: true };
+    }
+    const bot = room.players.find((p) => p.isBot);
+    if (!bot) return { error: 'Bot player missing.' };
+    return this.handleGameAction(room.code, bot.token, action, payload);
   }
 
   handleTimeout(room) {
@@ -492,6 +644,21 @@ class HubRoomManager {
     if (room.status !== 'playing' || !room.currentGame) return { error: 'No active game.' };
     const plugin = this.registry.get(room.currentGame.id);
     if (!plugin?.meta?.supportsUndo) return { error: 'Undo is not available in this game.' };
+
+    if (room.isBotRoom) {
+      const rollbackState = room.currentGame.previousHumanState || room.currentGame.previousState;
+      if (!rollbackState) return { error: 'Nothing to undo yet.' };
+      room.currentGame.state = typeof plugin?.applyUndo === 'function'
+        ? plugin.applyUndo({ state: room.currentGame.state, previousState: rollbackState })
+        : rollbackState;
+      room.currentGame.previousState = null;
+      room.currentGame.previousHumanState = null;
+      room.pendingUndo = null;
+      this._refreshDeadline(room);
+      this._touch(room);
+      return { room, fromSeat: player.seat, autoAccepted: true, accepted: true };
+    }
+
     if (!room.currentGame.previousState) return { error: 'Nothing to undo yet.' };
     room.pendingUndo = { fromSeat: player.seat };
     this._touch(room);
@@ -528,6 +695,10 @@ class HubRoomManager {
       return { error: 'Game is not finished yet.' };
     }
     player.rematchReady = true;
+    if (room.isBotRoom) {
+      const bot = room.players.find((p) => p.isBot);
+      if (bot) bot.rematchReady = true;
+    }
     const bothReady = room.players.length === 2 && room.players.every((p) => p.rematchReady);
     if (bothReady) {
       const started = this.startGame(code, token, room.currentGame.id, room.gameSettings);
@@ -654,8 +825,8 @@ class HubRoomManager {
     // Remove departing player
     room.players = room.players.filter((p) => p.token !== token);
 
-    // If room is now empty, delete it immediately
-    if (room.players.length === 0) {
+    // If room is now empty, or only a bot remains, delete it immediately
+    if (room.players.length === 0 || (room.isBotRoom && room.players.every((p) => p.isBot))) {
       this.rooms.delete(room.code);
       return { deleted: true, code: room.code, leftName, leftAvatar, leftSocketId };
     }
@@ -681,13 +852,14 @@ class HubRoomManager {
     return { deleted: false, room, code: room.code, leftName, leftAvatar, leftSocketId };
   }
 
-  serializeForPlayer(room, seat) {
+  serializeForPlayer(room, seat, options = {}) {
     const plugin = room.currentGame ? this.registry.get(room.currentGame.id) : null;
     const playersPublic = room.players.map((p) => ({
       seat: p.seat,
       name: p.name,
       avatar: p.avatar,
       uid: p.uid || null,
+      isBot: Boolean(p.isBot),
       connected: p.connected,
       rematchReady: p.rematchReady,
     }));
@@ -697,6 +869,9 @@ class HubRoomManager {
       coupleKey: room.coupleKey,
       status: room.status,
       mySeat: seat,
+      isBotRoom: Boolean(room.isBotRoom),
+      botDifficulty: room.isBotRoom ? (room.botDifficulty || DEFAULT_BOT_DIFFICULTY) : null,
+      botThinking: Boolean(options.botThinking),
       players: playersPublic,
       selectedGameId: room.selectedGameId,
       gameSettings: room.gameSettings,
@@ -723,8 +898,8 @@ class HubRoomManager {
   cleanupExpired() {
     const now = this.nowFn();
     for (const [code, room] of this.rooms.entries()) {
-      const anyConnected = room.players.some((p) => p.connected);
-      if (!anyConnected && now - room.updatedAt > ROOM_TTL_MS) {
+      const anyHumanConnected = room.players.some((p) => p.connected && !p.isBot);
+      if (!anyHumanConnected && now - room.updatedAt > ROOM_TTL_MS) {
         this.rooms.delete(code);
       }
     }
@@ -746,9 +921,14 @@ class HubRoomManager {
 module.exports = {
   HubRoomManager,
   normalizeRoomCode,
+  normalizeDifficulty,
   sanitizeName,
   sanitizeStake,
   sanitizeUid,
   DEFAULT_AVATARS,
   TIMER_OPTIONS,
+  BOT_DIFFICULTIES,
+  DEFAULT_BOT_DIFFICULTY,
+  BOT_NAME,
+  BOT_AVATAR,
 };

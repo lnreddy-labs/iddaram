@@ -1,12 +1,16 @@
 'use strict';
 
+const { BotRegistry } = require('./botRegistry');
+const { BotRunner } = require('./botRunner');
+
 const REACTION_WHITELIST = ['❤️', '😂', '🔥', '👏', '🎉', '🥺', '😜', '😮', '🏆', '☕', 'Your turn!', 'Nice move!', 'Ooh close!', 'Rematch!'];
 
-function attachSocketHandlers(io, rooms, store) {
+function attachSocketHandlers(io, rooms, store, options = {}) {
   const VOICE_DISCONNECT_GRACE_MS = 8000;
   const MAX_VOICE_PCM_BYTES = 16384;
   // Keyed by `${roomCode}:${seat}` so brief mobile reconnects don't kill live voice calls
   const voiceDisconnectTimers = new Map();
+  const botRegistry = options.botRegistry || new BotRegistry();
 
   function clearVoiceDisconnectTimer(code, seat) {
     const key = `${code}:${seat}`;
@@ -28,12 +32,20 @@ function attachSocketHandlers(io, rooms, store) {
     return Boolean(player && player.uid);
   }
 
+  let botRunner = null;
+
+  function serializeForSeat(room, seat) {
+    return rooms.serializeForPlayer(room, seat, {
+      botThinking: botRunner ? botRunner.isBotThinking(room.code) : false,
+    });
+  }
+
   function emitRoomState(room, extraEvent, extraPayload) {
     for (const player of room.players) {
       if (!player.socketId) continue;
       const target = io.sockets.sockets.get(player.socketId);
       if (!target) continue;
-      const serialized = rooms.serializeForPlayer(room, player.seat);
+      const serialized = serializeForSeat(room, player.seat);
       if (extraEvent) {
         // Atomic single emit: carries serialized state inside the event payload
         // so clients NEVER run a double update() (first with event=null, then event).
@@ -45,7 +57,7 @@ function attachSocketHandlers(io, rooms, store) {
   }
 
   async function persistFinish(room, result) {
-    if (!store || !room.currentGame) return;
+    if (!store || !room.currentGame || room.isBotRoom) return;
     try {
       await store.recordMatch({
         coupleKey: room.coupleKey || room.code,
@@ -64,11 +76,20 @@ function attachSocketHandlers(io, rooms, store) {
     }
   }
 
+  botRunner = new BotRunner({
+    rooms,
+    registry: rooms.registry,
+    botRegistry,
+    emitRoomState,
+    onGameFinished: persistFinish,
+  });
+
   // Poll turn timers every second
   const timerInterval = setInterval(() => {
     const expired = rooms.checkTimeouts();
     for (const item of expired) {
       if (item.finished && item.result) {
+        botRunner.cancel(item.room.code);
         persistFinish(item.room, item.result);
       }
       emitRoomState(item.room, 'game:event', {
@@ -95,11 +116,66 @@ function attachSocketHandlers(io, rooms, store) {
         });
         socket.join(room.code);
         if (typeof cb === 'function') {
-          cb({ ok: true, token: player.token, state: rooms.serializeForPlayer(room, player.seat) });
+          cb({ ok: true, token: player.token, state: serializeForSeat(room, player.seat) });
         }
       } catch (err) {
         if (typeof cb === 'function') cb({ ok: false, error: 'Could not create room.' });
       }
+    });
+
+    socket.on('room:createBot', (payload = {}, cb) => {
+      try {
+        const res = rooms.createBotRoom({
+          hostName: payload.name,
+          hostAvatar: payload.avatar,
+          hostUid: payload.uid,
+          coupleKey: payload.coupleKey,
+          preferredGameId: payload.gameId,
+          settings: payload.settings,
+          difficulty: payload.difficulty,
+          turnTimerSec: payload.turnTimerSec,
+          socketId: socket.id,
+        });
+        if (res.error) {
+          if (typeof cb === 'function') cb({ ok: false, error: res.error });
+          return;
+        }
+        socket.join(res.room.code);
+        if (typeof cb === 'function') {
+          cb({ ok: true, token: res.player.token, state: serializeForSeat(res.room, res.player.seat) });
+        }
+      } catch (err) {
+        if (typeof cb === 'function') cb({ ok: false, error: 'Could not create bot room.' });
+      }
+    });
+
+    socket.on('room:addBot', (payload = {}, cb) => {
+      try {
+        const res = rooms.addBotToRoom(payload.code, payload.token, { difficulty: payload.difficulty });
+        if (res.error) {
+          if (typeof cb === 'function') cb({ ok: false, error: res.error });
+          return;
+        }
+        const bot = res.bot;
+        emitRoomState(res.room, 'player:joined', {
+          seat: bot?.seat ?? 1,
+          name: bot?.name || 'Iddaram Bot',
+          avatar: bot?.avatar || '🤖',
+          isBot: true,
+        });
+        if (typeof cb === 'function') {
+          cb({ ok: true, state: serializeForSeat(res.room, 0) });
+        }
+      } catch (err) {
+        if (typeof cb === 'function') cb({ ok: false, error: 'Could not add bot.' });
+      }
+    });
+
+    socket.on('room:setBotDifficulty', (payload = {}, cb) => {
+      const res = rooms.setBotDifficulty(payload.code, payload.token, payload.difficulty);
+      if (res.error) return cb?.({ ok: false, error: res.error });
+      emitRoomState(res.room);
+      cb?.({ ok: true });
     });
 
     socket.on('room:join', (payload = {}, cb) => {
@@ -165,6 +241,8 @@ function attachSocketHandlers(io, rooms, store) {
     socket.on('game:start', (payload = {}, cb) => {
       const res = rooms.startGame(payload.code, payload.token, payload.gameId, payload.settings);
       if (res.error) return cb?.({ ok: false, error: res.error });
+      botRunner.cancel(res.room.code);
+      botRunner.scheduleIfBotTurn(res.room);
       emitRoomState(res.room, 'game:started', {
         gameId: res.gameId,
         roundNumber: res.roundNumber,
@@ -177,7 +255,10 @@ function attachSocketHandlers(io, rooms, store) {
       const res = rooms.handleGameAction(payload.code, payload.token, payload.action, payload.payload);
       if (res.error) return cb?.({ ok: false, error: res.error });
       if (res.finished && res.result) {
+        botRunner.cancel(res.room.code);
         persistFinish(res.room, res.result);
+      } else {
+        botRunner.scheduleIfBotTurn(res.room);
       }
       emitRoomState(res.room, 'game:event', {
         gameId: res.gameId,
@@ -191,6 +272,10 @@ function attachSocketHandlers(io, rooms, store) {
     socket.on('game:rematch', (payload = {}, cb) => {
       const res = rooms.requestRematch(payload.code, payload.token);
       if (res.error) return cb?.({ ok: false, error: res.error });
+      if (res.restarted) {
+        botRunner.cancel(res.room.code);
+        botRunner.scheduleIfBotTurn(res.room);
+      }
       emitRoomState(
         res.room,
         res.restarted ? 'game:started' : null,
@@ -202,6 +287,7 @@ function attachSocketHandlers(io, rooms, store) {
     socket.on('game:lobby', (payload = {}, cb) => {
       const res = rooms.returnToLobby(payload.code, payload.token);
       if (res.error) return cb?.({ ok: false, error: res.error });
+      botRunner.cancel(res.room.code);
       emitRoomState(res.room, 'hub:returnedToLobby', {});
       cb?.({ ok: true });
     });
@@ -209,6 +295,13 @@ function attachSocketHandlers(io, rooms, store) {
     socket.on('game:undoRequest', (payload = {}, cb) => {
       const res = rooms.requestUndo(payload.code, payload.token);
       if (res.error) return cb?.({ ok: false, error: res.error });
+      if (res.autoAccepted) {
+        botRunner.cancel(res.room.code);
+        botRunner.scheduleIfBotTurn(res.room);
+        emitRoomState(res.room, 'game:undoResolved', { accepted: true, autoAccepted: true });
+        cb?.({ ok: true, accepted: true, autoAccepted: true });
+        return;
+      }
       emitRoomState(res.room, 'game:undoRequested', { fromSeat: res.fromSeat });
       cb?.({ ok: true });
     });
@@ -227,6 +320,8 @@ function attachSocketHandlers(io, rooms, store) {
       }
       const res = rooms.startPlaylist(payload.code, payload.token, payload.gameIds, payload.stake);
       if (res.error) return cb?.({ ok: false, error: res.error });
+      botRunner.cancel(res.room.code);
+      botRunner.scheduleIfBotTurn(res.room);
       emitRoomState(res.room, 'game:started', {
         gameId: res.gameId,
         roundNumber: res.roundNumber,
@@ -238,6 +333,10 @@ function attachSocketHandlers(io, rooms, store) {
     socket.on('playlist:next', (payload = {}, cb) => {
       const res = rooms.nextPlaylistGame(payload.code, payload.token);
       if (res.error) return cb?.({ ok: false, error: res.error });
+      botRunner.cancel(res.room.code);
+      if (!res.ended) {
+        botRunner.scheduleIfBotTurn(res.room);
+      }
       emitRoomState(
         res.room,
         res.ended ? 'hub:returnedToLobby' : 'game:started',
@@ -419,6 +518,7 @@ function attachSocketHandlers(io, rooms, store) {
       relayVoice('voice:leave', { code: payload.code, token: payload.token, reason: 'left_room' });
       const res = rooms.leaveRoom(payload.code, payload.token);
       if (res.error) return cb?.({ ok: false, error: res.error });
+      botRunner.cancel(res.code);
       socket.leave(res.code);
       if (!res.deleted && res.room) {
         emitRoomState(res.room, 'player:left', {
@@ -436,6 +536,10 @@ function attachSocketHandlers(io, rooms, store) {
         const leftSeat = info.player.seat;
         const leftName = info.player.name;
         const leftAvatar = info.player.avatar;
+
+        if (info.room.isBotRoom) {
+          botRunner.cancel(roomCode);
+        }
 
         clearVoiceDisconnectTimer(roomCode, leftSeat);
         const timer = setTimeout(() => {
@@ -467,7 +571,7 @@ function attachSocketHandlers(io, rooms, store) {
     });
   });
 
-  return { emitRoomState, timerInterval, voiceDisconnectTimers };
+  return { emitRoomState, timerInterval, voiceDisconnectTimers, botRunner };
 }
 
 module.exports = { attachSocketHandlers, REACTION_WHITELIST };

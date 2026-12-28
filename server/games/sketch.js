@@ -88,6 +88,7 @@ const META = {
   players: '2 Players',
   supportsUndo: false,
   supportsTimer: false,
+  supportsBot: false,
   order: 15,
 };
 

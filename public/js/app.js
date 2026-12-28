@@ -425,11 +425,13 @@ function renderVictoryOverlay() {
     <span><strong>${wins[1]}</strong> ${escapeHtml(r.players[1]?.name || 'P2')} ${escapeHtml(r.players[1]?.avatar || '')}</span>
   `;
 
-  const rematchLabel = me?.rematchReady
-    ? 'Waiting for friend…'
-    : partner?.rematchReady
-      ? 'Accept Rematch!'
-      : 'Rematch';
+  const rematchLabel = r.isBotRoom
+    ? 'Rematch'
+    : me?.rematchReady
+      ? 'Waiting for friend…'
+      : partner?.rematchReady
+        ? 'Accept Rematch!'
+        : 'Rematch';
 
   let playlistBtn = '';
   if (pl && pl.active) {
@@ -750,7 +752,7 @@ function renderWaitingCard(r, partnerPresent, pickedMeta) {
   const wasWaiting = state.wrWaitingVisible && state.wrWaitingCode === r.code;
 
   // Friend just arrived while the waiting card was on screen: hold the card briefly for the "pop" moment.
-  if (partnerPresent && wasWaiting && !state.wrCelebrating && r.players.length === 2) {
+  if (!r.isBotRoom && partnerPresent && wasWaiting && !state.wrCelebrating && r.players.length === 2) {
     state.wrCelebrating = true;
     state.wrWaitingVisible = false;
     const friend = r.players.find((p) => p.seat !== r.mySeat) || r.players[1];
@@ -759,7 +761,7 @@ function renderWaitingCard(r, partnerPresent, pickedMeta) {
   }
   if (state.wrCelebrating) return; // keep celebratory state until the timer re-renders
 
-  const waiting = !partnerPresent;
+  const waiting = !partnerPresent && !r.isBotRoom;
   banner.classList.toggle('hidden', !waiting);
   state.wrWaitingVisible = waiting;
   state.wrWaitingCode = r.code;
@@ -955,6 +957,118 @@ function createRoomWithGame(preferredGameId = '', onCreated = null) {
     if (typeof onCreated === 'function') {
       try { onCreated(); } catch (err) { console.warn('post-create action failed', err); }
     }
+  });
+}
+
+const VALID_BOT_DIFFICULTIES = ['easy', 'medium', 'hard'];
+const BOT_DIFF_LABELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+
+function normalizeBotDifficulty(diff) {
+  const clean = String(diff || '').toLowerCase();
+  return VALID_BOT_DIFFICULTIES.includes(clean) ? clean : 'medium';
+}
+
+function getBotDifficulty() {
+  return normalizeBotDifficulty(state.prefs.botDifficulty);
+}
+
+function formatBotDifficulty(diff) {
+  return BOT_DIFF_LABELS[normalizeBotDifficulty(diff)] || 'Medium';
+}
+
+function setBotDifficultyPref(diff) {
+  const next = normalizeBotDifficulty(diff);
+  state.prefs = savePrefs({ botDifficulty: next });
+  return next;
+}
+
+function createBotRoomWithGame(preferredGameId = '', settings = null, difficulty = null, onCreated = null) {
+  const name = getPlayerName();
+  if (!name) return;
+  const diff = setBotDifficultyPref(difficulty || getBotDifficulty());
+  const errEl = $('create-error');
+  errEl?.classList.add('hidden');
+  socket.emit(
+    'room:createBot',
+    {
+      name,
+      avatar: state.myAvatar,
+      uid: state.user?.uid || null,
+      gameId: preferredGameId || undefined,
+      settings: settings || undefined,
+      difficulty: diff,
+      turnTimerSec: 0,
+    },
+    (res) => {
+      if (!res?.ok) {
+        const msg = res?.error || 'Could not start a bot game.';
+        if (errEl && !$('view-home')?.classList.contains('hidden')) {
+          errEl.textContent = msg;
+          errEl.classList.remove('hidden');
+        } else {
+          showToast(msg);
+        }
+        return;
+      }
+      state.token = res.token;
+      state.room = res.state;
+      state.roomCode = res.state.code;
+      saveSession(state.roomCode, state.token);
+      audio.score();
+      renderRoom(null);
+      if (typeof onCreated === 'function') {
+        try { onCreated(res.state); } catch (err) { console.warn('post-createBot action failed', err); }
+      }
+    }
+  );
+}
+
+function addBotToCurrentRoom(difficulty = null) {
+  if (!state.roomCode || !state.token) return;
+  const diff = setBotDifficultyPref(difficulty || getBotDifficulty());
+  socket.emit('room:addBot', { code: state.roomCode, token: state.token, difficulty: diff }, (res) => {
+    if (!res?.ok) {
+      showToast(res?.error || 'Could not add bot right now.');
+      return;
+    }
+    if (res.state) {
+      state.room = res.state;
+      state.roomCode = res.state.code;
+    }
+    audio.score();
+    haptics(15);
+    showToast(`🤖 Iddaram Bot (${formatBotDifficulty(diff)}) joined!`);
+    renderRoom(null);
+  });
+}
+
+function updateRoomBotDifficulty(difficulty) {
+  const diff = setBotDifficultyPref(difficulty);
+  if (!state.room?.isBotRoom || !state.roomCode || !state.token) return;
+  socket.emit('room:setBotDifficulty', { code: state.roomCode, token: state.token, difficulty: diff }, (res) => {
+    if (!res?.ok) {
+      showToast(res?.error || 'Could not change bot difficulty.');
+      return;
+    }
+    if (state.room) {
+      state.room.botDifficulty = diff;
+    }
+    showToast(`🤖 Bot set to ${formatBotDifficulty(diff)}`);
+    renderRoom(null);
+  });
+}
+
+function syncBotLobbyBar(r) {
+  const bar = $('bot-lobby-bar');
+  if (!bar) return;
+  const show = Boolean(r?.isBotRoom && r.status === 'lobby');
+  bar.classList.toggle('hidden', !show);
+  if (!show) return;
+  const activeDiff = normalizeBotDifficulty(r.botDifficulty || getBotDifficulty());
+  bar.querySelectorAll('[data-bot-diff]').forEach((btn) => {
+    const isActive = btn.dataset.botDiff === activeDiff;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
   });
 }
 
@@ -1351,6 +1465,11 @@ function wireHome() {
     haptics(10);
     createRoomWithGame('');
   });
+  $('play-bot-btn')?.addEventListener('click', () => {
+    audio.pop();
+    haptics(10);
+    createBotRoomWithGame('');
+  });
   $('join-toggle-btn')?.addEventListener('click', () => {
     audio.click();
     const opening = state.homeMode !== 'join';
@@ -1569,15 +1688,19 @@ function performLeaveRoom() {
 
 function requestLeaveRoom() {
   if (!state.room) return;
-  // If alone in lobby, leave immediately with zero friction!
-  if (state.room.players.length < 2 && state.room.status === 'lobby') {
+  // If alone in lobby or in a bot lobby, leave immediately with zero friction!
+  if ((state.room.players.length < 2 || state.room.isBotRoom) && state.room.status === 'lobby') {
     performLeaveRoom();
     return;
   }
-  $('leave-modal-desc').textContent =
-    state.room.status === 'playing'
-      ? 'This will end the current game and return your friend to the lobby.'
-      : 'Your friend will be notified that you left the room.';
+  if (state.room.isBotRoom) {
+    $('leave-modal-desc').textContent = 'This will end your practice match against Iddaram Bot.';
+  } else {
+    $('leave-modal-desc').textContent =
+      state.room.status === 'playing'
+        ? 'This will end the current game and return your friend to the lobby.'
+        : 'Your friend will be notified that you left the room.';
+  }
   $('modal-leave').classList.remove('hidden');
 }
 
@@ -1592,8 +1715,18 @@ function renderScoreboardInto(el) {
   const leader = wins[0] > wins[1] ? 0 : wins[1] > wins[0] ? 1 : -1;
   const turnSeat = r.status === 'playing' ? r.game?.state?.turnSeat : null;
 
+  const isBotPlayer = (p) => Boolean(p?.isBot || (r.isBotRoom && p?.seat === 1));
+  const isBotThinking = (p) => Boolean(isBotPlayer(p) && r.status === 'playing' && (r.botThinking || turnSeat === p.seat));
+
   const statusText = (p) => {
     if (!r.players[p.seat]) return 'Invite pending';
+    if (isBotPlayer(p)) {
+      if (isBotThinking(p)) {
+        return `<span class="bot-thinking-status">Thinking<span class="bot-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span></span>`;
+      }
+      if (r.status === 'lobby') return `${formatBotDifficulty(r.botDifficulty)} bot`;
+      return `${formatBotDifficulty(r.botDifficulty)}`;
+    }
     if (r.status === 'playing' && turnSeat === p.seat) {
       return p.seat === r.mySeat ? 'Your turn' : 'Their turn';
     }
@@ -1602,10 +1735,12 @@ function renderScoreboardInto(el) {
 
   const playerBlock = (p, cls) => {
     const isMe = r.mySeat === p.seat;
-    const isSpeaking = state.voice.status === 'connected' && (isMe ? state.voice.localSpeaking : state.voice.partnerSpeaking);
-    const isMicMuted = state.voice.status === 'connected' && (isMe ? state.voice.muted : state.voice.partnerMuted);
+    const bot = isBotPlayer(p);
+    const thinking = isBotThinking(p);
+    const isSpeaking = !bot && state.voice.status === 'connected' && (isMe ? state.voice.localSpeaking : state.voice.partnerSpeaking);
+    const isMicMuted = !bot && state.voice.status === 'connected' && (isMe ? state.voice.muted : state.voice.partnerMuted);
     return `
-    <div class="score-player ${cls} ${turnSeat === p.seat ? 'is-turn' : ''}" data-seat="${p.seat}">
+    <div class="score-player ${cls} ${turnSeat === p.seat ? 'is-turn' : ''}${thinking ? ' is-bot-thinking' : ''}" data-seat="${p.seat}">
       <div class="score-avatar${isSpeaking ? ' is-speaking' : ''}">
         ${escapeHtml(p.avatar)}
         ${isMicMuted ? '<span class="mic-muted-badge" title="Mic muted">🔇</span>' : ''}
@@ -1616,6 +1751,7 @@ function renderScoreboardInto(el) {
         <div class="score-name">
           <span class="score-name-text">${escapeHtml(p.name)}</span>
           ${isMe ? '<span class="you-tag">you</span>' : ''}
+          ${bot ? '<span class="bot-seat-tag">Play vs Bot</span>' : ''}
         </div>
         <div style="font-size:0.74rem;color:var(--ink-soft);font-weight:600;">${statusText(p)}</div>
       </div>
@@ -1647,10 +1783,11 @@ function getFilteredGames() {
   return state.games.filter((g) => (g.category || []).includes(state.activeFilter));
 }
 
-function buildGameCardHtml(g, { showFav = false, selected = false, isFav = false, cta = 'Play →' } = {}) {
+function buildGameCardHtml(g, { showFav = false, selected = false, isFav = false, cta = 'Play →', inBotRoom = false } = {}) {
   const tags = (g.category || []).slice(0, 1).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+  const twoPlayersOnly = g.supportsBot === false;
   return `
-    <div class="game-card${selected ? ' selected' : ''}" data-game-id="${g.id}" role="button" tabindex="0">
+    <div class="game-card${selected ? ' selected' : ''}${inBotRoom && twoPlayersOnly ? ' is-bot-unsupported' : ''}" data-game-id="${g.id}" role="button" tabindex="0">
       <div class="game-card-top">
         <div class="game-icon game-art-wrap accent-${escapeHtml(g.accent || 'coral')}">${gameArtHtml(g)}</div>
         ${showFav ? `<button type="button" class="fav-btn${isFav ? ' active' : ''}" data-fav="${g.id}" aria-label="Toggle favorite">${isFav ? '★' : '☆'}</button>` : ''}
@@ -1662,9 +1799,9 @@ function buildGameCardHtml(g, { showFav = false, selected = false, isFav = false
       <div class="game-meta-row">
         <div class="game-tags">
           <span class="tag">⏱ ${escapeHtml(g.duration || '3 min')}</span>
-          ${tags}
+          ${twoPlayersOnly ? '<span class="tag tag-2p">2 players</span>' : tags}
         </div>
-        <span class="card-play-cta">${cta}</span>
+        <span class="card-play-cta">${inBotRoom && twoPlayersOnly ? '2P only' : cta}</span>
       </div>
     </div>
   `;
@@ -1751,7 +1888,8 @@ function renderGamesGrid() {
         showFav: true,
         selected: state.room?.selectedGameId === g.id,
         isFav: favs.has(g.id),
-        cta: state.room?.players.length >= 2 ? 'Play →' : 'Pick →',
+        cta: state.room?.isBotRoom ? 'Play →' : state.room?.players.length >= 2 ? 'Play →' : 'Pick →',
+        inBotRoom: Boolean(state.room?.isBotRoom),
       })
     )
     .join('');
@@ -1832,8 +1970,53 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
     });
   });
 
+  const isBotRoom = Boolean(state.room?.isBotRoom);
+  const supportsBot = meta.supportsBot !== false;
+  const activeDiff = normalizeBotDifficulty(isBotRoom ? state.room?.botDifficulty : getBotDifficulty());
+
+  const botSection = $('setup-bot-section');
+  if (botSection) {
+    botSection.classList.remove('hidden');
+    if (!supportsBot) {
+      botSection.innerHTML = `
+        <div class="setup-bot-row">
+          <span class="setup-bot-label">🤖 Bot Mode</span>
+          <span class="setup-bot-only-badge">2 players only</span>
+        </div>
+      `;
+    } else {
+      botSection.innerHTML = `
+        <div class="setup-bot-row">
+          <span class="setup-bot-label">🤖 Bot Difficulty</span>
+          <div class="bot-diff-picker" role="group" aria-label="Bot difficulty">
+            ${VALID_BOT_DIFFICULTIES.map((d) => {
+              const active = d === activeDiff;
+              return `<button type="button" class="bot-diff-btn${active ? ' active' : ''}" data-setup-bot-diff="${d}" aria-pressed="${active ? 'true' : 'false'}">${BOT_DIFF_LABELS[d]}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+      botSection.querySelectorAll('[data-setup-bot-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audio.click();
+          const diff = btn.dataset.setupBotDiff;
+          if (isBotRoom) {
+            updateRoomBotDifficulty(diff);
+          } else {
+            setBotDifficultyPref(diff);
+            botSection.querySelectorAll('[data-setup-bot-diff]').forEach((b) => {
+              const isAct = b === btn;
+              b.classList.toggle('active', isAct);
+              b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+            });
+          }
+        });
+      });
+    }
+  }
+
   if (isRematch) {
-    $('setup-actions').innerHTML = me?.rematchReady
+    $('setup-actions').innerHTML = !isBotRoom && me?.rematchReady
       ? `<button type="button" class="btn btn-primary btn-lg" data-close-setup="1" style="flex:1;">Done</button>`
       : `
         <button type="button" class="btn btn-primary btn-lg" id="modal-rematch-btn" style="flex:1;">Save &amp; Rematch →</button>
@@ -1848,16 +2031,42 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
         if (!res?.ok && res?.error) showToast(res.error);
       });
     });
-  } else {
-    $('setup-actions').innerHTML = ready
-      ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
-      : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for friend…</button>`;
+  } else if (isBotRoom) {
+    $('setup-actions').innerHTML = supportsBot
+      ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} vs Bot →</button>`
+      : `<button type="button" class="btn btn-soft btn-lg" disabled style="flex:1;">2 players only</button>`;
 
     $('modal-start-btn')?.addEventListener('click', () => {
       audio.pop();
       $('modal-game-setup').classList.add('hidden');
       socket.emit('game:start', { code: state.roomCode, token: state.token, gameId }, (res) => {
         if (!res?.ok && res?.error) showToast(res.error);
+      });
+    });
+  } else {
+    const primaryBtn = ready
+      ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
+      : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for friend…</button>`;
+    const vsBotBtn = `<button type="button" class="btn btn-bot btn-lg" id="modal-play-bot-btn" ${supportsBot ? '' : 'disabled title="This game requires 2 players"'}><span aria-hidden="true">🤖</span> vs Bot</button>`;
+    $('setup-actions').innerHTML = `${primaryBtn}${vsBotBtn}`;
+
+    $('modal-start-btn')?.addEventListener('click', () => {
+      audio.pop();
+      $('modal-game-setup').classList.add('hidden');
+      socket.emit('game:start', { code: state.roomCode, token: state.token, gameId }, (res) => {
+        if (!res?.ok && res?.error) showToast(res.error);
+      });
+    });
+
+    $('modal-play-bot-btn')?.addEventListener('click', () => {
+      if (!supportsBot) return;
+      audio.pop();
+      $('modal-game-setup').classList.add('hidden');
+      const diff = getBotDifficulty();
+      createBotRoomWithGame(gameId, curSettings, diff, (newState) => {
+        socket.emit('game:start', { code: newState.code, token: state.token, gameId }, (res) => {
+          if (!res?.ok && res?.error) showToast(res.error);
+        });
       });
     });
   }
@@ -2167,7 +2376,13 @@ function renderResultBanner() {
     title = `💛 ${escapeHtml(winnerName)} Wins!`;
   }
 
-  let rematchLabel = me?.rematchReady ? 'Waiting for friend…' : partner?.rematchReady ? 'Accept Rematch!' : 'Rematch';
+  const rematchLabel = r.isBotRoom
+    ? 'Rematch'
+    : me?.rematchReady
+      ? 'Waiting for friend…'
+      : partner?.rematchReady
+        ? 'Accept Rematch!'
+        : 'Rematch';
   let extraBtn = '';
   if (pl && pl.active) {
     if (pl.completed) {
@@ -2256,18 +2471,25 @@ function updateUnreadBadge() {
 function renderRoom(lastEvent) {
   const r = state.room;
   const inRoom = Boolean(r);
+  const isBotRoom = Boolean(inRoom && r.isBotRoom);
   const partnerPresent = inRoom && r.players.length >= 2;
+  const headerPill = $('header-room-pill');
+  const headerLabel = $('header-room-label');
+  const socialDock = $('social-dock');
 
   $('view-home').classList.toggle('hidden', inRoom);
-  $('header-room-pill').classList.toggle('hidden', !inRoom);
+  headerPill.classList.toggle('hidden', !inRoom);
+  headerPill.classList.toggle('is-bot-pill', isBotRoom);
   $('leave-room-btn').classList.toggle('hidden', !inRoom);
-  $('social-dock').classList.toggle('hidden', !partnerPresent);
+  socialDock.classList.toggle('hidden', !partnerPresent);
+  socialDock.classList.toggle('is-bot-dock', isBotRoom);
 
   if (!inRoom) {
     hideVictoryOverlay();
     closeAllModals();
     $('view-lobby').classList.add('hidden');
     $('view-game').classList.add('hidden');
+    $('bot-lobby-bar')?.classList.add('hidden');
     $('chat-drawer').classList.add('hidden');
     $('emoji-popover')?.classList.add('hidden');
     $('voice-invite-bar')?.classList.add('hidden');
@@ -2279,7 +2501,19 @@ function renderRoom(lastEvent) {
     return;
   }
 
-  $('header-room-code').textContent = r.code;
+  if (isBotRoom) {
+    if (headerLabel) headerLabel.textContent = 'VS BOT';
+    $('header-room-code').textContent = formatBotDifficulty(r.botDifficulty);
+    headerPill.title = 'Playing vs Iddaram Bot';
+    headerPill.setAttribute('aria-label', `Playing vs Iddaram Bot, ${formatBotDifficulty(r.botDifficulty)} difficulty`);
+    $('voice-invite-bar')?.classList.add('hidden');
+    $('voice-unblock-btn')?.classList.add('hidden');
+  } else {
+    if (headerLabel) headerLabel.textContent = 'ROOM';
+    $('header-room-code').textContent = r.code;
+    headerPill.title = 'Copy invite link';
+    headerPill.setAttribute('aria-label', 'Copy invite link');
+  }
   updateUrl();
   renderChat();
   syncSignInLocks();
@@ -2296,6 +2530,7 @@ function renderRoom(lastEvent) {
     $('view-lobby').classList.remove('hidden');
     $('view-game').classList.add('hidden');
     renderScoreboardInto($('scoreboard-slot'));
+    syncBotLobbyBar(r);
 
     const pickedMeta = r.selectedGameId ? state.gamesById.get(r.selectedGameId) : null;
     renderWaitingCard(r, partnerPresent, pickedMeta);
@@ -2303,20 +2538,30 @@ function renderRoom(lastEvent) {
     // Highlight picked game when both players are in lobby
     const pickBanner = $('partner-pick-banner');
     if (partnerPresent && pickedMeta) {
+      const botUnsupported = isBotRoom && pickedMeta.supportsBot === false;
       pickBanner.classList.remove('hidden');
-      pickBanner.innerHTML = `
-        <span>${escapeHtml(pickedMeta.icon)} <strong>${escapeHtml(pickedMeta.name)}</strong> is ready to play!</span>
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="btn btn-soft btn-sm" id="banner-settings-btn">Options</button>
-          <button type="button" class="btn btn-primary btn-sm" id="banner-play-btn">Play Now →</button>
-        </div>
-      `;
+      pickBanner.innerHTML = botUnsupported
+        ? `
+          <span>${escapeHtml(pickedMeta.icon)} <strong>${escapeHtml(pickedMeta.name)}</strong> is 2 players only</span>
+          <div style="display:flex;gap:8px;">
+            <span class="setup-bot-only-badge">2 players only</span>
+          </div>
+        `
+        : `
+          <span>${escapeHtml(pickedMeta.icon)} <strong>${escapeHtml(pickedMeta.name)}</strong> is ready to play!</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-soft btn-sm" id="banner-settings-btn">Options</button>
+            <button type="button" class="btn btn-primary btn-sm" id="banner-play-btn">${isBotRoom ? 'Play vs Bot →' : 'Play Now →'}</button>
+          </div>
+        `;
       $('banner-settings-btn')?.addEventListener('click', () => {
         openGameSetupModal(pickedMeta.id, 'lobby');
       });
       $('banner-play-btn')?.addEventListener('click', () => {
         audio.pop();
-        socket.emit('game:start', { code: state.roomCode, token: state.token, gameId: pickedMeta.id });
+        socket.emit('game:start', { code: state.roomCode, token: state.token, gameId: pickedMeta.id }, (res) => {
+          if (!res?.ok && res?.error) showToast(res.error);
+        });
       });
     } else {
       pickBanner.classList.add('hidden');
@@ -2787,7 +3032,10 @@ async function openHistoryModal() {
       sourceText = `☁️ Synced with Cloud SQL (${state.user.email || state.user.displayName || 'Google Account'}).`;
     } else if (cloudMatches) {
       matches = localMatches;
-      sourceText = `☁️ Connected to Cloud SQL (${state.user.email || state.user.displayName || 'Google Account'}) — play a match to start syncing!`;
+      const email = state.user.email || state.user.displayName || 'Google Account';
+      sourceText = localMatches.length > 0
+        ? `Showing ${localMatches.length} local match${localMatches.length === 1 ? '' : 'es'} · Cloud SQL connected (${email}) — new matches sync automatically.`
+        : `☁️ Connected to Cloud SQL (${email}) — play a match to start syncing!`;
     } else {
       sourceText = 'Showing local device history (Cloud SQL unavailable right now).';
     }
@@ -2927,7 +3175,7 @@ socket.on('game:event', (data) => {
     } else {
       playEndSound('lose');
     }
-    if (HISTORY_ENABLED) {
+    if (HISTORY_ENABLED && !r.isBotRoom) {
       const oppSeat = r.mySeat === 0 ? 1 : r.mySeat === 1 ? 0 : null;
       const opp = oppSeat !== null ? r.players[oppSeat] : null;
       const matchEntry = {
@@ -2950,6 +3198,9 @@ socket.on('game:event', (data) => {
       } else {
         state.lastFinishedMatch = matchEntry;
       }
+      renderAuthUI();
+    } else if (r.isBotRoom) {
+      state.lastFinishedMatch = null;
       renderAuthUI();
     }
     renderRoom(data?.event || null);
@@ -3092,6 +3343,7 @@ function wireUI() {
     }, 1600);
   };
   const copyInvite = async () => {
+    if (state.room?.isBotRoom) return;
     if (await copyText(inviteUrl())) {
       showToast('Invite link copied!');
       haptics(10);
@@ -3127,6 +3379,17 @@ function wireUI() {
   });
   $('waiting-change-btn').addEventListener('click', () => {
     $('lobby-games-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('waiting-bot-btn')?.addEventListener('click', () => {
+    audio.pop();
+    haptics(10);
+    addBotToCurrentRoom(getBotDifficulty());
+  });
+  $('bot-lobby-diff-picker')?.querySelectorAll('[data-bot-diff]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      audio.click();
+      updateRoomBotDifficulty(btn.dataset.botDiff);
+    });
   });
 
   $('sound-toggle-btn').textContent = audio.muted ? '🔇' : '🔊';

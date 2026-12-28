@@ -7,6 +7,7 @@ const path = require('path');
 const express = require('express');
 const { Server } = require('socket.io');
 const { GameRegistry } = require('./server/gameRegistry');
+const { BotRegistry } = require('./server/botRegistry');
 const { HubRoomManager, normalizeRoomCode, DEFAULT_AVATARS } = require('./server/roomManager');
 const { HistoryStore } = require('./server/store');
 const { attachSocketHandlers } = require('./server/socketHandlers');
@@ -66,6 +67,7 @@ function createIddaramServer(options = {}) {
   });
 
   const registry = new GameRegistry(options.gamesDir);
+  const botRegistry = new BotRegistry(options.botsDir);
   const rooms = new HubRoomManager(registry);
   const store = options.store || new HistoryStore({ inMemory: options.inMemory });
   const publicDir = path.join(__dirname, 'public');
