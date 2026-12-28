@@ -481,7 +481,7 @@ module.exports = {
   meta: {
     id: 'ludo',
     name: 'Ludo',
-    tagline: 'Roll the 3D die, race home & bump your partner’s pawns',
+    tagline: 'Roll the 3D die, race home & bump your friend’s pawns',
     description: 'Classic 2-player Ludo with custom pawn colors, auto-move, 3D dice, and Quick 2-pawn or Classic 4-pawn modes.',
     icon: '🎲',
     accent: 'coral',

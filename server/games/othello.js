@@ -272,7 +272,7 @@ module.exports = {
   meta: {
     id: 'othello',
     name: 'Othello',
-    tagline: 'Outflank & flip rows of your partner’s discs',
+    tagline: 'Outflank & flip rows of your friend’s discs',
     description: 'Tactile 8×8 Reversi with valid-move hints, auto-pass, and dramatic flip animations.',
     icon: '⚫',
     accent: 'teal',

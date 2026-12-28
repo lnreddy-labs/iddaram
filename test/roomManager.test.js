@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { GameRegistry } = require('../server/gameRegistry');
-const { HubRoomManager } = require('../server/roomManager');
+const { HubRoomManager, sanitizeUid } = require('../server/roomManager');
 const { HistoryStore } = require('../server/store');
 
 function createMockPlugin(id = 'mock') {
@@ -315,4 +315,60 @@ test('Change rules on rematch: updateGameSettings while finished applies to next
   const atThree = rooms.handleGameAction(room.code, p1.token, 'score'); // p1:3 wins!
   assert.equal(atThree.finished, true);
   assert.equal(atThree.result.winnerSeat, 1);
+});
+
+test('Player uid: sanitizeUid, guest null uid, and serializeForPlayer in mixed signed-in + guest room', () => {
+  // sanitizeUid unit checks
+  assert.equal(sanitizeUid('  firebase-uid-123  '), 'firebase-uid-123');
+  assert.equal(sanitizeUid('   '), null);
+  assert.equal(sanitizeUid(''), null);
+  assert.equal(sanitizeUid(null), null);
+  assert.equal(sanitizeUid(undefined), null);
+  assert.equal(sanitizeUid(12345), null);
+  const longUid = 'u'.repeat(200);
+  assert.equal(sanitizeUid(longUid).length, 128);
+
+  const registry = new GameRegistry('/nonexistent');
+  const rooms = new HubRoomManager(registry);
+
+  // Signed-in host creates room with padded uid
+  const { room, player: p0 } = rooms.createRoom({
+    hostName: 'Hari',
+    hostAvatar: '🦊',
+    hostUid: '  uid-host-abc  ',
+    socketId: 's0',
+  });
+  assert.equal(p0.uid, 'uid-host-abc');
+
+  // Guest joins without uid
+  const joinRes = rooms.joinRoom({
+    code: room.code,
+    name: 'Guest Friend',
+    avatar: '🐰',
+    socketId: 's1',
+  });
+  assert.equal(joinRes.joinedNow, true);
+  assert.equal(joinRes.player.uid, null);
+
+  // serializeForPlayer exposes uid cleanly for both seats
+  const view0 = rooms.serializeForPlayer(room, 0);
+  const view1 = rooms.serializeForPlayer(room, 1);
+  assert.equal(view0.players[0].uid, 'uid-host-abc');
+  assert.equal(view0.players[1].uid, null);
+  assert.equal(view1.players[0].uid, 'uid-host-abc');
+  assert.equal(view1.players[1].uid, null);
+
+  // Reconnect without passing uid preserves existing uid; passing uid updates it
+  rooms.disconnectSocket('s0');
+  const reconPreserve = rooms.joinRoom({ code: room.code, token: p0.token, socketId: 's0-new' });
+  assert.equal(reconPreserve.player.uid, 'uid-host-abc');
+
+  const reconSignIn = rooms.joinRoom({
+    code: room.code,
+    token: joinRes.player.token,
+    uid: '  uid-guest-upgraded  ',
+    socketId: 's1-new',
+  });
+  assert.equal(reconSignIn.player.uid, 'uid-guest-upgraded');
+  assert.equal(rooms.serializeForPlayer(room, 0).players[1].uid, 'uid-guest-upgraded');
 });

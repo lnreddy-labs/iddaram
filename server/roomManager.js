@@ -28,6 +28,12 @@ function sanitizeStake(stake) {
   return stake.replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
+function sanitizeUid(uid) {
+  if (typeof uid !== 'string') return null;
+  const trimmed = uid.trim().slice(0, 128);
+  return trimmed || null;
+}
+
 function normalizeRoomCode(code) {
   if (typeof code !== 'string') return '';
   return code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, ROOM_CODE_LENGTH);
@@ -84,13 +90,14 @@ class HubRoomManager {
     return { room, player };
   }
 
-  createRoom({ hostName, hostAvatar, coupleKey, socketId, preferredGameId, turnTimerSec } = {}) {
+  createRoom({ hostName, hostAvatar, hostUid, coupleKey, socketId, preferredGameId, turnTimerSec } = {}) {
     const code = generateRoomCode(this.rooms);
     const now = this.nowFn();
     const player = {
       seat: 0,
       name: sanitizeName(hostName, 'Player 1'),
       avatar: sanitizeAvatar(hostAvatar, '🦊'),
+      uid: sanitizeUid(hostUid),
       token: generateToken(),
       socketId: socketId || null,
       connected: Boolean(socketId),
@@ -128,7 +135,7 @@ class HubRoomManager {
     return { room, player };
   }
 
-  joinRoom({ code, name, avatar, token, socketId } = {}) {
+  joinRoom({ code, name, avatar, uid, token, socketId } = {}) {
     const normalized = normalizeRoomCode(code);
     const room = this.rooms.get(normalized);
     if (!room) return { error: 'Room not found. Double-check the code or link.' };
@@ -145,6 +152,7 @@ class HubRoomManager {
         existing.connected = Boolean(socketId);
         if (name) existing.name = sanitizeName(name, existing.name);
         if (avatar) existing.avatar = sanitizeAvatar(avatar, existing.avatar);
+        if (uid !== undefined) existing.uid = sanitizeUid(uid);
         if (socketId) {
           this.socketToRoom.set(socketId, { code: room.code, seat: existing.seat });
         }
@@ -163,6 +171,7 @@ class HubRoomManager {
       seat: 1,
       name: sanitizeName(name, 'Player 2'),
       avatar: sanitizeAvatar(avatar, '🐰'),
+      uid: sanitizeUid(uid),
       token: generateToken(),
       socketId: socketId || null,
       connected: Boolean(socketId),
@@ -678,6 +687,7 @@ class HubRoomManager {
       seat: p.seat,
       name: p.name,
       avatar: p.avatar,
+      uid: p.uid || null,
       connected: p.connected,
       rematchReady: p.rematchReady,
     }));
@@ -738,6 +748,7 @@ module.exports = {
   normalizeRoomCode,
   sanitizeName,
   sanitizeStake,
+  sanitizeUid,
   DEFAULT_AVATARS,
   TIMER_OPTIONS,
 };

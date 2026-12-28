@@ -422,7 +422,7 @@ module.exports = {
   meta: {
     id: 'wordduel',
     name: 'Word Duel',
-    tagline: 'Race to crack the 5-letter word — or set one for your partner',
+    tagline: 'Race to crack the 5-letter word — or set one for your friend',
     description: 'Live 1v1 Wordle with race mode or custom secret words written by you two!',
     icon: '🔤',
     accent: 'gold',

@@ -670,9 +670,9 @@ const PROMPTS = [
 
 const meta = {
   id: 'trivia',
-  name: 'Couple Trivia',
-  tagline: 'Guess your partner’s real answer',
-  description: 'Secretly pick your honest answer while your partner predicts it — find out how well you really know each other!',
+  name: 'Friend Trivia',
+  tagline: 'Guess your friend’s real answer',
+  description: 'Secretly pick your honest answer while your friend predicts it — find out how well you really know each other!',
   icon: '💬',
   accent: 'gold',
   category: ['Quick', 'Classic'],
@@ -926,8 +926,8 @@ function handleAction({ state, seat, action, payload, players } = {}) {
     const winnerName = winnerSeat === 0 ? p0Name : winnerSeat === 1 ? p1Name : '';
 
     const summary = isTie
-      ? `It's a ${next.scores[0]}–${next.scores[1]} tie! ${next.compatibility}% Couple Compatibility (${next.matches}/${next.rounds} matched).`
-      : `${winnerName} knows their partner best (${next.scores[winnerSeat]}–${next.scores[1 - winnerSeat]})! ${next.compatibility}% Couple Compatibility.`;
+      ? `It's a ${next.scores[0]}–${next.scores[1]} tie! ${next.compatibility}% Friend Sync (${next.matches}/${next.rounds} matched).`
+      : `${winnerName} knows their friend best (${next.scores[winnerSeat]}–${next.scores[1 - winnerSeat]})! ${next.compatibility}% Friend Sync.`;
 
     next.summary = summary;
 

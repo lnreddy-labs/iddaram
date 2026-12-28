@@ -14,7 +14,7 @@ const PLAYERS = [
 test('trivia plugin metadata, defaultSettings, settingSchema, and validateSettings', () => {
   assert.equal(trivia.id, 'trivia');
   assert.equal(trivia.meta.id, 'trivia');
-  assert.equal(trivia.meta.name, 'Couple Trivia');
+  assert.equal(trivia.meta.name, 'Friend Trivia');
   assert.equal(trivia.meta.icon, '💬');
   assert.equal(trivia.meta.accent, 'gold');
   assert.deepEqual(trivia.meta.category, ['Quick', 'Classic']);

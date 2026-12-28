@@ -46,6 +46,7 @@ self.addEventListener('activate', (event) => {
 function shouldBypassCache(request, url) {
   if (request.method !== 'GET') return true;
   if (url.origin !== self.location.origin) return true;
+  if (url.pathname.startsWith('/__/')) return true;
   if (url.pathname.startsWith('/socket.io/')) return true;
   if (url.pathname.startsWith('/api/')) return true;
   return false;

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Iddaram — Play Games Together</title>
-  <meta name="description" content="Play Bingo, Connect Four, Battleship, Word Duel, Dots & Boxes, SOS, Tic-Tac-Toe, and Rock Paper Scissors online with your partner." />
+  <meta name="description" content="Play 18 cozy two-player games online with a friend — complete with live voice chat, Google Sign-In, and Cloud SQL synced stats." />
   <meta name="theme-color" content="#E05A47" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -45,7 +45,23 @@
           <strong id="header-room-code">------</strong>
         </button>
 
-        <button type="button" class="icon-btn hidden" id="history-btn" title="Stats & History" aria-label="Stats and History">📊</button>
+        <button type="button" class="icon-btn auth-signin-btn" id="auth-signin-btn" title="Sign in with Google to sync profile and history" aria-label="Sign in with Google">
+          <svg class="google-g-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/>
+            <path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.11z"/>
+            <path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
+          </svg>
+          <span class="auth-btn-label">Sign in</span>
+        </button>
+
+        <button type="button" class="icon-btn auth-user-btn hidden" id="auth-user-btn" title="Google Account & Cloud Sync" aria-label="Account">
+          <img id="auth-user-photo" class="auth-avatar-img hidden" alt="" referrerpolicy="no-referrer" />
+          <span id="auth-user-fallback" class="auth-avatar-fallback" aria-hidden="true">👤</span>
+          <span id="auth-user-name" class="auth-user-name">Account</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="history-btn" title="Stats & History" aria-label="Stats and History">📊</button>
         <button type="button" class="icon-btn" id="theme-btn" title="Themes & Settings" aria-label="Themes and Settings">🎨</button>
         <button type="button" class="icon-btn" id="sound-toggle-btn" title="Mute / Unmute" aria-label="Toggle sound">🔊</button>
         <button type="button" class="icon-btn leave-btn hidden" id="leave-room-btn" aria-label="Leave room">
@@ -70,7 +86,7 @@
           <div class="eyebrow">Made for two</div>
           <h1>Pick a game.<br />Play <em>together</em> online.</h1>
           <p class="hero-sub">
-            Enter your name once, then tap any game to invite your partner — or enter a room code to join theirs.
+            Pick a nickname, then tap any game to invite a friend — or enter a room code to join theirs.
           </p>
         </div>
 
@@ -87,7 +103,10 @@
           <div class="profile-row">
             <div class="field profile-name-field">
               <label for="player-name">Your name</label>
-              <input id="player-name" class="input" type="text" maxlength="20" placeholder="e.g. Hari or Priya" required />
+              <div class="name-input-wrap">
+                <input id="player-name" class="input" type="text" maxlength="20" placeholder="e.g. SunnyFox" required />
+                <button type="button" class="shuffle-name-btn" id="shuffle-name-btn" title="Roll a random nickname" aria-label="Generate random nickname">🎲</button>
+              </div>
             </div>
             <div class="field profile-avatar-field">
               <label>Avatar</label>
@@ -98,10 +117,10 @@
           <div id="panel-join" class="join-panel hidden">
             <form id="join-form" class="join-form-row">
               <div class="field" style="flex:1;margin-bottom:0;">
-                <label for="join-code">Partner's 6-character code</label>
+                <label for="join-code">Friend's 6-character code</label>
                 <input id="join-code" class="input input-code" type="text" maxlength="6" placeholder="ABC123" autocomplete="off" required />
               </div>
-              <button type="submit" class="btn btn-secondary btn-lg join-submit-btn">Join Partner →</button>
+              <button type="submit" class="btn btn-secondary btn-lg join-submit-btn">Join Friend →</button>
             </form>
             <div id="join-room-hint" class="join-room-hint hidden"></div>
             <div id="join-error" class="form-error hidden"></div>
@@ -112,12 +131,6 @@
               <span>Tap any game below to start right away, or create a room to browse together:</span>
               <button type="button" class="btn btn-primary btn-sm" id="quick-create-btn">Create Room</button>
             </div>
-            <details class="couple-key-details hidden" id="couple-key-details">
-              <summary>Track shared history across devices? (optional Couple Key)</summary>
-              <div class="field" style="margin-top:10px;margin-bottom:0;">
-                <input id="create-couple-key" class="input" type="text" maxlength="32" placeholder="e.g. hari-priya" />
-              </div>
-            </details>
             <div id="create-error" class="form-error hidden"></div>
           </div>
         </div>
@@ -135,12 +148,12 @@
       <section id="view-lobby" class="view hidden">
         <div id="scoreboard-slot"></div>
 
-        <!-- Focused Waiting Card (shown until partner joins) -->
+        <!-- Focused Waiting Card (shown until friend joins) -->
         <div id="waiting-banner" class="waiting-card hidden">
           <div class="waiting-card-main">
-            <span class="waiting-badge">Waiting for partner</span>
+            <span class="waiting-badge">Waiting for friend</span>
             <h2 id="waiting-title">Share this code to start playing</h2>
-            <p id="waiting-subtitle">Once your partner joins, your game is ready to go.</p>
+            <p id="waiting-subtitle">Once your friend joins, your game is ready to go.</p>
           </div>
           <div class="waiting-code-box">
             <span class="waiting-code-label">ROOM CODE</span>
@@ -199,7 +212,7 @@
 
   <!-- Audio autoplay unlock prompt (shown only if mobile browser pauses remote voice) -->
   <button type="button" id="voice-unblock-btn" class="voice-unblock-bar hidden">
-    🔊 Tap to hear your partner
+    🔊 Tap to hear your friend
   </button>
 
   <!-- Incoming live voice chat prompt -->
@@ -316,7 +329,7 @@
         </div>
       </div>
       <div class="field">
-        <label>Couple Palette</label>
+        <label>Color Palette</label>
         <div class="swatch-grid">
           <button type="button" class="swatch-btn" data-set-palette="coral-teal">
             <span class="swatch-dots"><i style="background:#E05A47"></i><i style="background:#2A7B76"></i></span>
@@ -384,8 +397,8 @@
         <div class="stake-chips" id="playlist-stake-chips">
           <button type="button" class="stake-chip" data-stake="Loser makes chai ☕">Loser makes chai ☕</button>
           <button type="button" class="stake-chip" data-stake="Winner picks movie 🎬">Winner picks movie 🎬</button>
-          <button type="button" class="stake-chip" data-stake="Loser does dishes 🍽️">Loser does dishes 🍽️</button>
-          <button type="button" class="stake-chip" data-stake="Winner gets a massage 💆">Winner gets a massage 💆</button>
+          <button type="button" class="stake-chip" data-stake="Loser buys coffee 🧋">Loser buys coffee 🧋</button>
+          <button type="button" class="stake-chip" data-stake="Bragging rights 🏆">Bragging rights 🏆</button>
         </div>
       </div>
       <div id="playlist-options" class="playlist-list"></div>
@@ -400,7 +413,12 @@
         <h3>📊 Head-to-Head History</h3>
         <button type="button" class="btn btn-ghost btn-sm" data-close="modal-history">✕</button>
       </div>
+      <div id="history-auth-cta" class="auth-sync-box hidden">
+        <p>Sign in with Google to sync your profile, favorites, and match history across devices via Cloud SQL.</p>
+        <button type="button" class="btn btn-primary btn-sm" id="history-signin-btn">Sign in with Google</button>
+      </div>
       <p id="history-source-note" class="card-desc" style="margin-bottom:10px;"></p>
+      <div id="history-opponents" class="opponent-filter-strip hidden" role="tablist" aria-label="Filter by friend"></div>
       <div id="history-summary" class="stats-summary"></div>
       <div id="history-list" style="max-height:240px;overflow-y:auto;margin-bottom:14px;"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -409,6 +427,46 @@
           Import JSON
           <input type="file" id="import-history-input" accept="application/json" class="hidden" />
         </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Google Account & Cloud Sync -->
+  <div id="modal-account" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:400px;">
+      <div class="modal-head">
+        <h3>Google Account</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-account">✕</button>
+      </div>
+      <div id="account-signed-in-body" class="hidden">
+        <div class="account-profile-head">
+          <img id="account-modal-photo" class="hidden" alt="" referrerpolicy="no-referrer" />
+          <span id="account-modal-fallback" class="auth-avatar-fallback" style="width:44px;height:44px;font-size:1.3rem;">👤</span>
+          <div class="account-profile-meta">
+            <strong id="account-modal-name">Player</strong>
+            <span id="account-modal-email"></span>
+          </div>
+        </div>
+        <div class="field account-nickname-field">
+          <label for="account-nickname-input">Edit Nickname</label>
+          <div class="account-nickname-row">
+            <input id="account-nickname-input" class="input" type="text" maxlength="20" placeholder="Your nickname" />
+            <button type="button" class="btn btn-primary btn-sm" id="account-nickname-save-btn">Save</button>
+          </div>
+        </div>
+        <p class="card-desc" style="margin-bottom:16px;">
+          ☁️ Your name, avatar, theme, favorite games, and match history automatically sync to Cloud SQL.
+        </p>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="btn btn-soft btn-sm" id="account-history-btn">View History</button>
+          <button type="button" class="btn btn-danger btn-sm" id="account-signout-btn">Sign Out</button>
+        </div>
+      </div>
+      <div id="account-fallback-body" class="hidden">
+        <p class="card-desc" id="account-fallback-msg" style="margin-bottom:14px;">
+          Google Sign-In popups may be blocked inside embedded previews. Open Iddaram in a full browser tab to sign in.
+        </p>
+        <a id="auth-external-link" class="btn btn-primary" style="width:100%;text-align:center;" href="/" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a>
       </div>
     </div>
   </div>

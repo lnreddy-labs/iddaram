@@ -13,7 +13,6 @@ const { attachSocketHandlers } = require('./server/socketHandlers');
 
 function computeBuildVersion(publicDir) {
   const envCommit = (
-    process.env.RENDER_GIT_COMMIT ||
     process.env.K_REVISION ||
     process.env.GIT_COMMIT ||
     ''
@@ -29,6 +28,7 @@ function computeBuildVersion(publicDir) {
     'css/tokens.css',
     'css/hub.css',
     'js/app.js',
+    'js/firebase-bundle.js',
     'js/voice.js',
     'js/pwa.js',
     'js/audio.js',
@@ -73,6 +73,58 @@ function createIddaramServer(options = {}) {
 
   const indexPath = path.join(publicDir, 'index.html');
   const swPath = path.join(publicDir, 'sw.js');
+
+  let firebaseAuthOrigin = '';
+  try {
+    const fbCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8'));
+    if (fbCfg?.authDomain) {
+      firebaseAuthOrigin = `https://${fbCfg.authDomain}`;
+    }
+  } catch (_) {}
+
+  async function proxyFirebaseAuth(req, res) {
+    if (!firebaseAuthOrigin) {
+      return res.status(404).send('Firebase auth proxy not configured.');
+    }
+    try {
+      const targetUrl = `${firebaseAuthOrigin}${req.originalUrl}`;
+      const headers = {};
+      for (const h of ['accept', 'accept-language', 'content-type', 'cookie', 'user-agent']) {
+        if (req.headers[h]) headers[h] = req.headers[h];
+      }
+      const init = {
+        method: req.method,
+        headers,
+        redirect: 'manual',
+      };
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        if (chunks.length) init.body = Buffer.concat(chunks);
+      }
+      const upstream = await fetch(targetUrl, init);
+      res.status(upstream.status);
+      upstream.headers.forEach((value, key) => {
+        const lower = key.toLowerCase();
+        if (['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(lower)) return;
+        if (lower === 'set-cookie') return;
+        res.setHeader(key, value);
+      });
+      if (typeof upstream.headers.getSetCookie === 'function') {
+        const cookies = upstream.headers.getSetCookie();
+        if (cookies && cookies.length) res.setHeader('set-cookie', cookies);
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      return res.send(buf);
+    } catch (err) {
+      console.error('[auth-proxy] Failed:', err.message);
+      return res.status(502).send('Auth proxy error.');
+    }
+  }
+
+  // Same-origin Firebase Auth helper proxy (fixes installed Android/iOS PWA OAuth loops)
+  app.use('/__/auth', proxyFirebaseAuth);
+  app.get('/__/firebase/init.json', proxyFirebaseAuth);
 
   // Metered TURN cache + automatic 5-minute outage circuit breaker
   let meteredCache = null; // { servers, expiresAt }

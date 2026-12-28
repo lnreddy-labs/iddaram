@@ -4,11 +4,12 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * Pluggable persistence adapter for Iddaram.
+ * Local fallback persistence adapter for Iddaram.
+ * Cloud persistence for signed-in users runs via Firebase SQL Connect (Cloud SQL)
+ * directly from the browser using Row-Level Security tied to Firebase Auth.
  *
  * Modes:
- *  - 'postgres': Uses DATABASE_URL via `pg` (Neon / Supabase / Render Postgres).
- *  - 'file': Zero-config fallback storing match history in data/history.json.
+ *  - 'file': Local JSON fallback storing match history in data/history.json.
  *  - 'memory': Used in tests or if file write is unavailable.
  */
 
@@ -23,7 +24,6 @@ function normalizeCoupleKey(raw) {
 
 class HistoryStore {
   constructor(options = {}) {
-    this.databaseUrl = options.databaseUrl ?? process.env.DATABASE_URL ?? '';
     this.filePath = options.filePath ?? path.join(__dirname, '..', 'data', 'history.json');
     this.forceMemory = Boolean(options.inMemory);
     this.mode = 'memory';
@@ -37,65 +37,6 @@ class HistoryStore {
     if (this.forceMemory) {
       this.mode = 'memory';
       return this.mode;
-    }
-
-    if (this.databaseUrl && this.databaseUrl.trim()) {
-      try {
-        const { Pool } = require('pg');
-        const isLocal = /localhost|127\.0\.0\.1/i.test(this.databaseUrl);
-        const disableSsl = String(process.env.DATABASE_SSL || '').toLowerCase() === 'false';
-        const ssl = disableSsl || isLocal ? false : { rejectUnauthorized: false };
-
-        this.pool = new Pool({
-          connectionString: this.databaseUrl.trim(),
-          ssl,
-          max: 5,
-          idleTimeoutMillis: 30000,
-          connectionTimeoutMillis: 6000,
-        });
-
-        await this.pool.query(`
-          CREATE TABLE IF NOT EXISTS couple_profiles (
-            couple_key TEXT PRIMARY KEY,
-            p0_name TEXT,
-            p1_name TEXT,
-            favorites JSONB DEFAULT '[]'::jsonb,
-            theme TEXT DEFAULT 'coral-teal',
-            updated_at TIMESTAMPTZ DEFAULT NOW()
-          );
-        `);
-
-        await this.pool.query(`
-          CREATE TABLE IF NOT EXISTS matches (
-            id BIGSERIAL PRIMARY KEY,
-            couple_key TEXT NOT NULL,
-            room_code TEXT,
-            game_id TEXT NOT NULL,
-            p0_name TEXT NOT NULL,
-            p1_name TEXT NOT NULL,
-            winner_seat SMALLINT,
-            is_tie BOOLEAN DEFAULT FALSE,
-            summary TEXT DEFAULT '',
-            settings JSONB DEFAULT '{}'::jsonb,
-            duration_sec INTEGER DEFAULT 0,
-            played_at TIMESTAMPTZ DEFAULT NOW()
-          );
-        `);
-
-        await this.pool.query(`
-          CREATE INDEX IF NOT EXISTS idx_matches_couple_played
-          ON matches (couple_key, played_at DESC);
-        `);
-
-        this.mode = 'postgres';
-        return this.mode;
-      } catch (err) {
-        console.warn('[store] Postgres unavailable, falling back to local file store:', err.message);
-        if (this.pool) {
-          try { await this.pool.end(); } catch (_) {}
-          this.pool = null;
-        }
-      }
     }
 
     // Local JSON file fallback

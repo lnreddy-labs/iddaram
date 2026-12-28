@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "rational-chain-7tpdm",
+    "production": "rational-chain-7tpdm"
+  }
+}

@@ -9,12 +9,24 @@ import {
   summarizeLocal,
   exportHistoryJSON,
   importHistoryJSON,
+  generateRandomNickname,
+  extractOpponents,
+  filterMatchesByOpponent,
 } from './history.js';
+import {
+  subscribeAuth,
+  signInWithGoogle,
+  signOutGoogle,
+  loadCloudProfile,
+  saveCloudProfile,
+  recordCloudMatch,
+  loadCloudMatches,
+  getStandaloneUrl,
+} from './firebase-bundle.js';
 
 const DEFAULT_TITLE = 'Iddaram — Play Games Together';
 const CATEGORIES = ['All', 'Favorites', 'Quick', 'Strategy', 'Board', 'Word', 'Classic'];
-// Hidden until login & persistence features are introduced.
-const HISTORY_ENABLED = false;
+const HISTORY_ENABLED = true;
 
 const socket = io();
 
@@ -23,12 +35,16 @@ const state = {
   gamesById: new Map(),
   avatars: ['🦊', '🐻', '🐼', '🐰', '🐱', '🐶', '🐨', '🦋', '🌸', '🍓', '☕', '🌙', '⭐', '🔥', '🎮', '💖'],
   prefs: loadPrefs(),
+  user: null,
+  profileSyncTimer: null,
   homeMode: 'start', // 'start' | 'join'
   myAvatar: '🦊',
   room: null,
   token: null,
   roomCode: null,
   activeFilter: 'All',
+  selectedOpponentKey: 'all',
+  historyMatches: [],
   mountedGameId: null,
   mountedModule: null,
   mountingGameId: null,
@@ -111,7 +127,7 @@ function showToast(msg, onClick = null) {
 }
 
 function closeAllModals() {
-  ['modal-game-setup', 'modal-theme', 'modal-wheel', 'modal-playlist', 'modal-history', 'modal-leave'].forEach((id) => {
+  ['modal-game-setup', 'modal-theme', 'modal-wheel', 'modal-playlist', 'modal-history', 'modal-leave', 'modal-account'].forEach((id) => {
     $(id)?.classList.add('hidden');
   });
   state.setupMode = 'lobby';
@@ -223,7 +239,7 @@ function renderVictoryOverlay() {
     $('victory-avatar-wrap').innerHTML = `<div class="victory-avatar">${escapeHtml(winner?.avatar || '🎉')}</div>`;
     $('victory-title').textContent = iWon
       ? `You Won, ${me?.name || ''}!`
-      : `${winner?.name || 'Partner'} Won!`;
+      : `${winner?.name || 'Friend'} Won!`;
   }
 
   $('victory-subtitle').textContent = res.summary || (r.game?.meta?.name || 'Great game!');
@@ -234,7 +250,7 @@ function renderVictoryOverlay() {
   `;
 
   const rematchLabel = me?.rematchReady
-    ? 'Waiting for partner…'
+    ? 'Waiting for friend…'
     : partner?.rematchReady
       ? 'Accept Rematch!'
       : 'Rematch';
@@ -339,6 +355,20 @@ function spawnReaction(item, label) {
   setTimeout(() => el.remove(), 2300);
 }
 
+function syncProfileToCloud() {
+  if (!state.user) return;
+  if (state.profileSyncTimer) clearTimeout(state.profileSyncTimer);
+  state.profileSyncTimer = setTimeout(() => {
+    saveCloudProfile({
+      name: state.prefs.name || state.user?.displayName || '',
+      avatar: state.myAvatar || state.prefs.avatar || '🦊',
+      palette: document.documentElement.dataset.palette || state.prefs.palette || 'coral-teal',
+      mode: document.documentElement.dataset.mode || state.prefs.mode || 'light',
+      favorites: getFavorites(),
+    }).catch(() => {});
+  }, 350);
+}
+
 function getFavorites() {
   return Array.isArray(state.prefs.favorites) ? state.prefs.favorites : [];
 }
@@ -349,14 +379,7 @@ function toggleFavorite(gameId) {
   else favs.add(gameId);
   const next = Array.from(favs);
   state.prefs = savePrefs({ favorites: next });
-  const coupleKey = HISTORY_ENABLED ? state.room?.coupleKey || state.prefs.coupleKey : '';
-  if (coupleKey) {
-    fetch('/api/profile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ coupleKey, favorites: next, theme: state.prefs.palette }),
-    }).catch(() => {});
-  }
+  syncProfileToCloud();
   renderGamesGrid();
   audio.click();
 }
@@ -418,6 +441,7 @@ function getPlayerName() {
     return '';
   }
   state.prefs = savePrefs({ name: raw, avatar: state.myAvatar });
+  syncProfileToCloud();
   return raw;
 }
 
@@ -451,7 +475,7 @@ async function lookupRoomPreview(code, targetHintEl) {
     if (targetHintEl) {
       targetHintEl.textContent = data.playerCount >= 2
         ? `${data.hostName || 'Someone'}'s room is currently full (2/2).`
-        : `Ready to join ${data.hostAvatar || ''} ${data.hostName || 'your partner'}${g ? ` · ${g.icon} ${g.name}` : ''}!`;
+        : `Ready to join ${data.hostAvatar || ''} ${data.hostName || 'your friend'}${g ? ` · ${g.icon} ${g.name}` : ''}!`;
       targetHintEl.classList.remove('hidden');
     }
     return data;
@@ -471,6 +495,7 @@ function renderAvatarPicker() {
     btn.addEventListener('click', () => {
       state.myAvatar = btn.dataset.av;
       state.prefs = savePrefs({ avatar: state.myAvatar });
+      syncProfileToCloud();
       el.querySelectorAll('.avatar-opt').forEach((b) => b.classList.toggle('selected', b === btn));
       audio.click();
     });
@@ -481,13 +506,9 @@ function renderAvatarPicker() {
 function createRoomWithGame(preferredGameId = '') {
   const name = getPlayerName();
   if (!name) return;
-  const coupleKey = HISTORY_ENABLED
-    ? $('create-couple-key')?.value?.trim() || state.prefs.coupleKey || ''
-    : '';
-  if (coupleKey) state.prefs = savePrefs({ coupleKey });
   const turnTimerSec = Number(state.prefs.turnTimerSec || 0);
   $('create-error').classList.add('hidden');
-  socket.emit('room:create', { name, avatar: state.myAvatar, coupleKey, gameId: preferredGameId, turnTimerSec }, (res) => {
+  socket.emit('room:create', { name, avatar: state.myAvatar, uid: state.user?.uid || null, gameId: preferredGameId, turnTimerSec }, (res) => {
     if (!res?.ok) {
       $('create-error').textContent = res?.error || 'Could not create room.';
       $('create-error').classList.remove('hidden');
@@ -542,7 +563,7 @@ function renderVoiceUI() {
     label.textContent = 'Join';
     muteBtn.classList.add('hidden');
     hangupBtn.classList.add('hidden');
-    $('voice-invite-text').textContent = `📞 ${v.callerName || 'Partner'} started voice chat`;
+    $('voice-invite-text').textContent = `📞 ${v.callerName || 'Friend'} started voice chat`;
     inviteBar.classList.remove('hidden');
   } else if (v.status === 'connecting') {
     startBtn.classList.add('is-connecting');
@@ -638,8 +659,8 @@ function requestLeaveRoom() {
   }
   $('leave-modal-desc').textContent =
     state.room.status === 'playing'
-      ? 'This will end the current game and return your partner to the lobby.'
-      : 'Your partner will be notified that you left the room.';
+      ? 'This will end the current game and return your friend to the lobby.'
+      : 'Your friend will be notified that you left the room.';
   $('modal-leave').classList.remove('hidden');
 }
 
@@ -820,7 +841,7 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
     </div>
   `;
   $('setup-desc').textContent = isRematch
-    ? 'Adjust the rules for your next round — changes sync immediately for your partner.'
+    ? 'Adjust the rules for your next round — changes sync immediately for your friend.'
     : (meta.description || meta.tagline || '');
 
   $('setup-settings').innerHTML = (meta.settingSchema || [])
@@ -872,7 +893,7 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
   } else {
     $('setup-actions').innerHTML = ready
       ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
-      : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for partner…</button>`;
+      : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for friend…</button>`;
 
     $('modal-start-btn')?.addEventListener('click', () => {
       audio.pop();
@@ -1098,7 +1119,7 @@ function syncTurnAlert() {
 
 function rejoinActiveRoomIfNeeded() {
   if (!state.roomCode || !state.token) return;
-  socket.emit('room:join', { code: state.roomCode, token: state.token }, (res) => {
+  socket.emit('room:join', { code: state.roomCode, token: state.token, uid: state.user?.uid || null }, (res) => {
     if (res?.ok && res.state) {
       state.room = res.state;
       state.roomCode = res.state.code;
@@ -1142,9 +1163,9 @@ function renderUndoBanner() {
   }
   banner.classList.remove('hidden');
   if (r.pendingUndo.fromSeat === r.mySeat) {
-    banner.innerHTML = `<span>↩ Waiting for your partner to approve undo…</span>`;
+    banner.innerHTML = `<span>↩ Waiting for your friend to approve undo…</span>`;
   } else {
-    const sender = r.players[r.pendingUndo.fromSeat]?.name || 'Partner';
+    const sender = r.players[r.pendingUndo.fromSeat]?.name || 'Friend';
     banner.innerHTML = `
       <span>↩ <strong>${escapeHtml(sender)}</strong> asks to undo the last move.</span>
       <div style="display:flex;gap:6px;">
@@ -1188,7 +1209,7 @@ function renderResultBanner() {
     title = `💛 ${escapeHtml(winnerName)} Wins!`;
   }
 
-  let rematchLabel = me?.rematchReady ? 'Waiting for partner…' : partner?.rematchReady ? 'Accept Rematch!' : 'Rematch';
+  let rematchLabel = me?.rematchReady ? 'Waiting for friend…' : partner?.rematchReady ? 'Accept Rematch!' : 'Rematch';
   let extraBtn = '';
   if (pl && pl.active) {
     if (pl.completed) {
@@ -1322,8 +1343,8 @@ function renderRoom(lastEvent) {
         ? `Ready for ${pickedMeta.icon} ${pickedMeta.name}!`
         : 'Share this code to start playing';
       $('waiting-subtitle').textContent = pickedMeta
-        ? 'Send the link or code below to your partner. Once they join, tap Play!'
-        : 'Once your partner joins, pick any game below to start.';
+        ? 'Send the link or code below to your friend. Once they join, tap Play!'
+        : 'Once your friend joins, pick any game below to start.';
     }
 
     // Highlight picked game when both players are in lobby
@@ -1476,35 +1497,198 @@ function animateWheelTo(candidates, chosenIndex, chosenGameId) {
   requestAnimationFrame(frame);
 }
 
-// History modal (friendly non-technical copy!)
-async function openHistoryModal() {
-  if (!HISTORY_ENABLED) return;
-  $('modal-history').classList.remove('hidden');
-  const coupleKey = state.room?.coupleKey || state.prefs.coupleKey || '';
-  const local = summarizeLocal(loadLocalHistory());
-  let stats = local;
-  let sourceText = 'Saved on this device. Add a Couple Key when creating a room to track shared scores.';
+// Google Sign-In & Cloud SQL profile sync
+function renderAuthUI() {
+  const user = state.user;
+  const signInBtn = $('auth-signin-btn');
+  const userBtn = $('auth-user-btn');
+  const photoEl = $('auth-user-photo');
+  const fallbackEl = $('auth-user-fallback');
+  const nameEl = $('auth-user-name');
 
-  if (coupleKey) {
-    try {
-      const res = await fetch(`/api/history?coupleKey=${encodeURIComponent(coupleKey)}`);
-      const data = await res.json();
-      if (data.ok && data.stats && data.stats.total > 0) {
-        stats = data.stats;
-        sourceText = `Shared history for "${coupleKey}".`;
-      } else {
-        sourceText = `Couple Key "${coupleKey}" — showing ${local.total} match${local.total === 1 ? '' : 'es'} from this device.`;
-      }
-    } catch (_) {}
+  if (!user) {
+    signInBtn?.classList.remove('hidden');
+    userBtn?.classList.add('hidden');
+    return;
   }
 
-  $('history-source-note').textContent = sourceText;
-  const players = Object.entries(stats.byPlayer || {});
-  $('history-summary').innerHTML = `
-    <div class="stat-tile"><strong>${stats.total || 0}</strong><span>Matches</span></div>
-    <div class="stat-tile"><strong>${stats.ties || 0}</strong><span>Ties</span></div>
-    <div class="stat-tile"><strong>${players.length ? `${players[0][1]}` : '0'}</strong><span>${players.length ? escapeHtml(players[0][0]) : 'Top'}</span></div>
-  `;
+  signInBtn?.classList.add('hidden');
+  userBtn?.classList.remove('hidden');
+  const firstName = (user.displayName || user.email || 'Account').split(' ')[0];
+  if (nameEl) nameEl.textContent = firstName;
+
+  if (user.photoURL && photoEl) {
+    photoEl.src = user.photoURL;
+    photoEl.classList.remove('hidden');
+    fallbackEl?.classList.add('hidden');
+  } else {
+    photoEl?.classList.add('hidden');
+    if (fallbackEl) {
+      fallbackEl.textContent = state.myAvatar || '👤';
+      fallbackEl.classList.remove('hidden');
+    }
+  }
+}
+
+function showAuthFallbackModal(standaloneUrl, message) {
+  $('account-signed-in-body')?.classList.add('hidden');
+  $('account-fallback-body')?.classList.remove('hidden');
+  const msgEl = $('account-fallback-msg');
+  if (msgEl && message) msgEl.textContent = message;
+  const linkEl = $('auth-external-link');
+  if (linkEl) linkEl.href = standaloneUrl || getStandaloneUrl();
+  $('modal-account')?.classList.remove('hidden');
+}
+
+function openAccountModal() {
+  const user = state.user;
+  if (!user) {
+    handleGoogleSignIn();
+    return;
+  }
+  $('account-fallback-body')?.classList.add('hidden');
+  $('account-signed-in-body')?.classList.remove('hidden');
+  const photo = $('account-modal-photo');
+  const fallback = $('account-modal-fallback');
+  if (user.photoURL && photo) {
+    photo.src = user.photoURL;
+    photo.classList.remove('hidden');
+    fallback?.classList.add('hidden');
+  } else {
+    photo?.classList.add('hidden');
+    if (fallback) {
+      fallback.textContent = state.myAvatar || '👤';
+      fallback.classList.remove('hidden');
+    }
+  }
+  if ($('account-modal-name')) $('account-modal-name').textContent = state.prefs.name || user.displayName || 'Player';
+  if ($('account-modal-email')) $('account-modal-email').textContent = user.email || '';
+  if ($('account-nickname-input')) $('account-nickname-input').value = state.prefs.name || user.displayName || '';
+  $('modal-account')?.classList.remove('hidden');
+}
+
+async function handleGoogleSignIn() {
+  const res = await signInWithGoogle();
+  if (res.redirected) return;
+  if (res.ok && res.user) {
+    const first = (res.user.displayName || 'friend').split(' ')[0];
+    showToast(`Signed in as ${first} ☁️`);
+    return;
+  }
+  if (res.needsExternalBrowser) {
+    showAuthFallbackModal(
+      res.standaloneUrl,
+      'Google Sign-In popup could not open here. Open Iddaram in a full browser tab to sign in.'
+    );
+    return;
+  }
+  showToast(res.message || 'Could not sign in with Google.');
+}
+
+function initCloudAuth() {
+  subscribeAuth(async (user) => {
+    state.user = user || null;
+    renderAuthUI();
+    if (!user) return;
+
+    const firstName = (user.displayName || '').split(' ')[0].trim();
+    const cloud = await loadCloudProfile();
+    if (cloud) {
+      const mergedName = cloud.name || state.prefs.name || firstName;
+      const mergedAvatar = cloud.avatar || state.myAvatar || '🦊';
+      const mergedPalette = cloud.palette || state.prefs.palette || 'coral-teal';
+      const mergedMode = cloud.mode || state.prefs.mode || 'light';
+      const mergedFavs = Array.from(new Set([...(state.prefs.favorites || []), ...(cloud.favorites || [])]));
+
+      state.myAvatar = mergedAvatar;
+      state.prefs = savePrefs({
+        name: mergedName,
+        avatar: mergedAvatar,
+        palette: mergedPalette,
+        mode: mergedMode,
+        favorites: mergedFavs,
+      });
+      document.documentElement.dataset.mode = mergedMode;
+      document.documentElement.dataset.palette = mergedPalette;
+      syncThemeMeta();
+      if ($('player-name') && mergedName) $('player-name').value = mergedName;
+      renderAvatarPicker();
+      renderGamesGrid();
+      renderPreviewShelf();
+    } else {
+      if (firstName && !state.prefs.name) {
+        state.prefs = savePrefs({ name: firstName });
+        if ($('player-name') && !$('player-name').value.trim()) {
+          $('player-name').value = firstName;
+        }
+      }
+      saveCloudProfile({
+        name: state.prefs.name || firstName,
+        avatar: state.myAvatar || '🦊',
+        palette: document.documentElement.dataset.palette || 'coral-teal',
+        mode: document.documentElement.dataset.mode || 'light',
+        favorites: getFavorites(),
+      }).catch(() => {});
+    }
+
+    if (!$('modal-history')?.classList.contains('hidden')) {
+      openHistoryModal();
+    }
+  });
+}
+
+function renderHistoryView() {
+  const allMatches = Array.isArray(state.historyMatches) ? state.historyMatches : [];
+  const opponents = extractOpponents(allMatches);
+  if (
+    state.selectedOpponentKey !== 'all' &&
+    !opponents.some((o) => o.key === state.selectedOpponentKey)
+  ) {
+    state.selectedOpponentKey = 'all';
+  }
+
+  const strip = $('history-opponents');
+  if (strip) {
+    if (opponents.length > 0) {
+      strip.classList.remove('hidden');
+      const allActive = state.selectedOpponentKey === 'all';
+      strip.innerHTML = [
+        `<button type="button" class="opponent-chip${allActive ? ' active' : ''}" data-opp="all" role="tab" aria-selected="${allActive ? 'true' : 'false'}">All Friends <span class="opponent-chip-count">${allMatches.length}</span></button>`,
+        ...opponents.map((opp) => {
+          const active = state.selectedOpponentKey === opp.key;
+          return `<button type="button" class="opponent-chip${active ? ' active' : ''}" data-opp="${escapeHtml(opp.key)}" role="tab" aria-selected="${active ? 'true' : 'false'}"><span>${escapeHtml(opp.avatar)}</span><span>${escapeHtml(opp.name)}</span><span class="opponent-chip-count">${opp.count}</span></button>`;
+        }),
+      ].join('');
+      strip.querySelectorAll('.opponent-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          state.selectedOpponentKey = chip.dataset.opp || 'all';
+          audio.click();
+          renderHistoryView();
+        });
+      });
+    } else {
+      strip.innerHTML = '';
+      strip.classList.add('hidden');
+    }
+  }
+
+  const filtered = filterMatchesByOpponent(allMatches, state.selectedOpponentKey);
+  const stats = summarizeLocal(filtered);
+
+  if (state.selectedOpponentKey !== 'all') {
+    $('history-summary').innerHTML = `
+      <div class="stat-tile"><strong>${stats.myWins || 0}</strong><span>Your Wins</span></div>
+      <div class="stat-tile"><strong>${stats.theirWins || 0}</strong><span>Their Wins</span></div>
+      <div class="stat-tile"><strong>${stats.ties || 0}</strong><span>Ties</span></div>
+    `;
+  } else {
+    const players = Object.entries(stats.byPlayer || {}).sort((a, b) => b[1] - a[1]);
+    $('history-summary').innerHTML = `
+      <div class="stat-tile"><strong>${stats.total || 0}</strong><span>Matches</span></div>
+      <div class="stat-tile"><strong>${stats.ties || 0}</strong><span>Ties</span></div>
+      <div class="stat-tile"><strong>${players.length ? `${players[0][1]}` : '0'}</strong><span>${players.length ? escapeHtml(players[0][0]) : 'Top'}</span></div>
+    `;
+  }
 
   const recent = stats.recent || [];
   $('history-list').innerHTML = recent.length
@@ -1522,6 +1706,39 @@ async function openHistoryModal() {
         })
         .join('')
     : `<div style="text-align:center;color:var(--ink-soft);padding:18px;">No finished games yet. Play your first match!</div>`;
+}
+
+// History modal (Cloud SQL when signed in, local device fallback when signed out)
+async function openHistoryModal() {
+  if (!HISTORY_ENABLED) return;
+  state.selectedOpponentKey = 'all';
+  $('modal-history').classList.remove('hidden');
+  const authCta = $('history-auth-cta');
+  const localMatches = loadLocalHistory();
+  let matches = localMatches;
+  let sourceText = 'Saved on this device.';
+
+  if (state.user) {
+    authCta?.classList.add('hidden');
+    $('history-source-note').textContent = '☁️ Loading Cloud SQL history…';
+    const cloudMatches = await loadCloudMatches(50);
+    if (cloudMatches && cloudMatches.length > 0) {
+      matches = cloudMatches;
+      sourceText = `☁️ Synced with Cloud SQL (${state.user.email || state.user.displayName || 'Google Account'}).`;
+    } else if (cloudMatches) {
+      matches = localMatches;
+      sourceText = `☁️ Connected to Cloud SQL (${state.user.email || state.user.displayName || 'Google Account'}) — play a match to start syncing!`;
+    } else {
+      sourceText = 'Showing local device history (Cloud SQL unavailable right now).';
+    }
+  } else {
+    authCta?.classList.remove('hidden');
+    sourceText = `Showing ${localMatches.length} match${localMatches.length === 1 ? '' : 'es'} saved on this device.`;
+  }
+
+  $('history-source-note').textContent = sourceText;
+  state.historyMatches = matches;
+  renderHistoryView();
 }
 
 function syncUnreadFromRoom(room) {
@@ -1646,14 +1863,25 @@ socket.on('game:event', (data) => {
       playEndSound('lose');
     }
     if (HISTORY_ENABLED) {
-      recordLocalMatch({
+      const oppSeat = r.mySeat === 0 ? 1 : r.mySeat === 1 ? 0 : null;
+      const opp = oppSeat !== null ? r.players[oppSeat] : null;
+      const matchEntry = {
+        roomCode: r.code || state.roomCode || '',
         gameId: data.gameId || r.game?.id,
         p0Name: r.players[0]?.name || 'Player 1',
         p1Name: r.players[1]?.name || 'Player 2',
+        mySeat: r.mySeat,
         winnerSeat: res.winnerSeat,
         isTie: res.isTie,
         summary: res.summary,
-      });
+        opponentUid: opp?.uid || null,
+        opponentName: opp?.name || '',
+        opponentAvatar: opp?.avatar || '🦊',
+      };
+      recordLocalMatch(matchEntry);
+      if (state.user) {
+        recordCloudMatch(matchEntry).catch(() => {});
+      }
     }
     renderRoom(data?.event || null);
     scheduleVictoryReveal();
@@ -1700,7 +1928,7 @@ socket.on('game:undoRequested', (data) => {
   }
   if (data.fromSeat !== state.room?.mySeat) {
     audio.turnPing();
-    showToast('Partner asked to undo last move');
+    showToast('Friend asked to undo last move');
   }
   renderRoom(null);
 });
@@ -1716,12 +1944,24 @@ socket.on('game:undoResolved', (data) => {
 
 // Event Wiring
 function wireUI() {
-  if (state.prefs.name) $('player-name').value = state.prefs.name;
-  $('history-btn')?.classList.toggle('hidden', !HISTORY_ENABLED);
-  $('couple-key-details')?.classList.toggle('hidden', !HISTORY_ENABLED);
-  if (HISTORY_ENABLED && state.prefs.coupleKey && $('create-couple-key')) {
-    $('create-couple-key').value = state.prefs.coupleKey;
+  if (!state.prefs.name || !String(state.prefs.name).trim()) {
+    const autoName = generateRandomNickname();
+    state.prefs = savePrefs({ name: autoName });
   }
+  $('player-name').value = state.prefs.name;
+  $('history-btn')?.classList.toggle('hidden', !HISTORY_ENABLED);
+
+  $('shuffle-name-btn')?.addEventListener('click', () => {
+    audio.pop();
+    const current = ($('player-name')?.value || '').trim();
+    let nextName = generateRandomNickname();
+    if (nextName === current) nextName = generateRandomNickname();
+    $('player-name').value = nextName;
+    state.prefs = savePrefs({ name: nextName });
+    if ($('account-nickname-input')) $('account-nickname-input').value = nextName;
+    if ($('account-modal-name')) $('account-modal-name').textContent = nextName;
+    syncProfileToCloud();
+  });
 
   $('tab-start').addEventListener('click', () => { audio.click(); setHomeMode('start'); });
   $('tab-join').addEventListener('click', () => { audio.click(); setHomeMode('join'); $('join-code').focus(); });
@@ -1741,7 +1981,7 @@ function wireUI() {
     if (!name) return;
     const code = $('join-code').value.trim().toUpperCase();
     $('join-error').classList.add('hidden');
-    socket.emit('room:join', { code, name, avatar: state.myAvatar, token: loadSession(code) }, (res) => {
+    socket.emit('room:join', { code, name, avatar: state.myAvatar, uid: state.user?.uid || null, token: loadSession(code) }, (res) => {
       if (!res?.ok) {
         $('join-error').textContent = res?.error || 'Could not join room.';
         $('join-error').classList.remove('hidden');
@@ -1911,6 +2151,7 @@ function wireUI() {
       document.documentElement.dataset.mode = mode;
       state.prefs = savePrefs({ mode });
       syncThemeMeta();
+      syncProfileToCloud();
       document.querySelectorAll('[data-set-mode]').forEach((b) => b.classList.toggle('active', b === btn));
     });
   });
@@ -1921,6 +2162,7 @@ function wireUI() {
       document.documentElement.dataset.palette = palette;
       state.prefs = savePrefs({ palette });
       syncThemeMeta();
+      syncProfileToCloud();
       document.querySelectorAll('[data-set-palette]').forEach((b) => b.classList.toggle('active', b === btn));
     });
   });
@@ -2020,6 +2262,61 @@ function wireUI() {
     });
   });
 
+  // Google Sign-In & Account modal
+  $('auth-signin-btn')?.addEventListener('click', () => {
+    audio.click();
+    handleGoogleSignIn();
+  });
+  $('auth-user-btn')?.addEventListener('click', () => {
+    audio.click();
+    openAccountModal();
+  });
+  $('history-signin-btn')?.addEventListener('click', () => {
+    audio.click();
+    handleGoogleSignIn();
+  });
+  const saveAccountNickname = async () => {
+    const input = $('account-nickname-input');
+    const nextName = String(input?.value || '').trim().slice(0, 20);
+    if (!nextName) {
+      input?.focus();
+      showToast('Enter a nickname first!');
+      return;
+    }
+    audio.pop();
+    state.prefs = savePrefs({ name: nextName });
+    if ($('player-name')) $('player-name').value = nextName;
+    if ($('account-modal-name')) $('account-modal-name').textContent = nextName;
+    if (state.user) {
+      await saveCloudProfile({
+        name: nextName,
+        avatar: state.myAvatar || state.prefs.avatar || '🦊',
+        palette: document.documentElement.dataset.palette || state.prefs.palette || 'coral-teal',
+        mode: document.documentElement.dataset.mode || state.prefs.mode || 'light',
+        favorites: getFavorites(),
+      }).catch(() => {});
+    }
+    showToast('Nickname saved! ✨');
+  };
+  $('account-nickname-save-btn')?.addEventListener('click', saveAccountNickname);
+  $('account-nickname-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveAccountNickname();
+    }
+  });
+  $('account-history-btn')?.addEventListener('click', () => {
+    audio.click();
+    $('modal-account')?.classList.add('hidden');
+    openHistoryModal();
+  });
+  $('account-signout-btn')?.addEventListener('click', async () => {
+    audio.click();
+    await signOutGoogle();
+    $('modal-account')?.classList.add('hidden');
+    showToast('Signed out.');
+  });
+
   // History modal
   if (HISTORY_ENABLED) {
     $('history-btn')?.addEventListener('click', openHistoryModal);
@@ -2059,6 +2356,7 @@ async function boot() {
   renderAvatarPicker();
   renderPreviewShelf();
   wireUI();
+  initCloudAuth();
 
   // Check invite link ?room=CODE
   const params = new URLSearchParams(window.location.search);
@@ -2068,7 +2366,7 @@ async function boot() {
     $('join-code').value = urlRoom;
     const savedToken = loadSession(urlRoom);
     if (savedToken) {
-      socket.emit('room:join', { code: urlRoom, token: savedToken }, (res) => {
+      socket.emit('room:join', { code: urlRoom, token: savedToken, uid: state.user?.uid || null }, (res) => {
         if (res?.ok) {
           state.token = res.token;
           state.room = res.state;
@@ -2079,7 +2377,7 @@ async function boot() {
           lookupRoomPreview(urlRoom, $('join-room-hint')).then((info) => {
             if (info?.exists) {
               const g = info.selectedGameId ? state.gamesById.get(info.selectedGameId) : null;
-              $('invite-preview').innerHTML = `${escapeHtml(info.hostAvatar || '💌')} <strong>${escapeHtml(info.hostName || 'Your partner')}</strong> invited you to play${g ? ` <strong>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</strong>` : ''}!`;
+              $('invite-preview').innerHTML = `${escapeHtml(info.hostAvatar || '💌')} <strong>${escapeHtml(info.hostName || 'Your friend')}</strong> invited you to play${g ? ` <strong>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</strong>` : ''}!`;
               $('invite-preview').classList.remove('hidden');
             }
           });
@@ -2089,7 +2387,7 @@ async function boot() {
       const info = await lookupRoomPreview(urlRoom, $('join-room-hint'));
       if (info?.exists) {
         const g = info.selectedGameId ? state.gamesById.get(info.selectedGameId) : null;
-        $('invite-preview').innerHTML = `${escapeHtml(info.hostAvatar || '💌')} <strong>${escapeHtml(info.hostName || 'Your partner')}</strong> invited you to play${g ? ` <strong>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</strong>` : ''}!`;
+        $('invite-preview').innerHTML = `${escapeHtml(info.hostAvatar || '💌')} <strong>${escapeHtml(info.hostName || 'Your friend')}</strong> invited you to play${g ? ` <strong>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</strong>` : ''}!`;
         $('invite-preview').classList.remove('hidden');
       }
     }

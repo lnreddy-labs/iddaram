@@ -1,11 +1,14 @@
 {
   "id": "/",
-  "name": "Iddaram — Couple Games Hub",
+  "name": "Iddaram — Two-Player Games Hub",
   "short_name": "Iddaram",
-  "description": "Cozy two-player online games hub for you and your partner — 18 games, live voice chat, reactions, and shared history.",
+  "description": "Cozy two-player online games hub for you and a friend — 18 games, live voice chat, reactions, and shared history.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
   "orientation": "any",
   "background_color": "#FAF7F2",
   "theme_color": "#E05A47",

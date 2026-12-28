@@ -577,7 +577,7 @@ module.exports = {
   meta: {
     id: 'battleship',
     name: 'Battleship',
-    tagline: 'Hide your fleet & hunt your partner’s ships',
+    tagline: 'Hide your fleet & hunt your friend’s ships',
     description: 'Tactical naval duel with quick 8×8 or classic 10×10 seas, randomizer, and hit/sunk FX.',
     icon: '🚢',
     accent: 'teal',

@@ -76,6 +76,7 @@ function attachSocketHandlers(io, rooms, store) {
         const { room, player } = rooms.createRoom({
           hostName: payload.name,
           hostAvatar: payload.avatar,
+          hostUid: payload.uid,
           coupleKey: payload.coupleKey,
           preferredGameId: payload.gameId,
           turnTimerSec: payload.turnTimerSec,
@@ -96,6 +97,7 @@ function attachSocketHandlers(io, rooms, store) {
           code: payload.code,
           name: payload.name,
           avatar: payload.avatar,
+          uid: payload.uid,
           token: payload.token,
           socketId: socket.id,
         });

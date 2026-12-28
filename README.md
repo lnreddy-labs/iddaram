@@ -31,6 +31,7 @@ Your standalone [`duo-bingo`](../bingo) repository stays completely untouched.
 
 ```bash
 npm install
+npm run build
 npm start
 ```
 
@@ -42,41 +43,12 @@ Open `http://localhost:3000`. Open a second browser tab (or invite link on anoth
 npm test
 ```
 
-## Free-Tier Database Setup (Optional)
+## Google Sign-In & Cloud SQL Persistence
 
-Iddaram works **out of the box with zero database setup**:
-- Without `DATABASE_URL`: automatically persists match history locally to `data/history.json` (plus browser `localStorage` with JSON export/import).
-- With `DATABASE_URL`: automatically connects to PostgreSQL, creates tables on startup, and syncs lifetime head-to-head stats & favorites across devices and restarts.
+Iddaram uses **Firebase Auth (Google Sign-In)** and **Cloud SQL PostgreSQL via Firebase SQL Connect**:
+- Play immediately without signing in (preferences and local match history save to your device).
+- Sign in with **Google** from the top bar or History modal to automatically sync your display name, avatar, theme palette, favorite games, and head-to-head match history across devices via Cloud SQL (`sql/migrations/`) with PostgreSQL Row-Level Security (`auth.uid()`).
 
-Recommended **free-forever** Postgres providers (unlike Render's free Postgres which expires after 30 days):
-1. **[Neon](https://neon.tech)** (free tier, 0.5 GB storage, serverless Postgres)
-2. **[Supabase](https://supabase.com)** (free tier, 500 MB Postgres)
+## Deploying to Google Cloud
 
-Copy the connection string into `.env` locally or as the `DATABASE_URL` environment variable in Render.
-
-## Cross-Network WebRTC Voice Chat (Free Metered TURN)
-
-Iddaram includes built-in live voice chat using public STUN servers by default, which works directly on most Wi-Fi networks. If one partner is on strict mobile carrier NAT or restrictive Wi-Fi, adding a free **TURN relay** makes voice calls connect reliably across any network:
-
-1. Create a free account at **[Metered.ca Open Relay / TURN](https://www.metered.ca/tools/openrelay/)** (includes a generous 50 GB/month free tier).
-2. From the Metered dashboard, copy your **App Domain** (e.g. `your-app.metered.live`) and **Secret API Key**.
-3. Add both environment variables in `.env` (locally) or in your Render service's **Environment** tab:
-   - `METERED_DOMAIN=your-app.metered.live`
-   - `METERED_API_KEY=your-secret-api-key`
-4. *(Alternative)* To use your own STUN/TURN provider, set `ICE_SERVERS_JSON` to a JSON array of `RTCIceServer` objects (overrides `METERED_*`).
-
-The server fetches short-lived credentials through `/api/ice` so your API key is never exposed to the browser.
-
-## Deploy on Render (Free Tier)
-
-1. Push `iddaram` to a GitHub repository.
-2. On [render.com](https://render.com), click **New → Blueprint** and select the repo (`render.yaml` configures build, start, and `/api/health`).
-3. *(Optional)* Add `DATABASE_URL` (Neon/Supabase) and `METERED_DOMAIN` + `METERED_API_KEY` in Render's **Environment** tab.
-4. Share your `https://...onrender.com` link and play anywhere! On the free tier, Iddaram automatically shows a friendly wake-up banner if Render takes a few seconds to spin up from idle.
-
-### Verifying GitHub Auto-Deploy Webhook in Render
-
-Render automatically deploys every push to your main branch when its GitHub webhook is active:
-1. In the **Render Dashboard**, open your `iddaram` service → **Settings → Build & Deploy** and verify **Auto-Deploy** is set to **Yes** (or **On Commit**) on your target branch (`main`).
-2. In your **GitHub Repository**, open **Settings → Webhooks** (or **Settings → Integrations → GitHub Apps → Render**) and confirm recent push deliveries return HTTP `200`.
-3. If commits aren't triggering deploys (for example after renaming a repo or changing branch), click **Manual Deploy → Deploy latest commit** once in Render or reconnect the repository under **Settings → Build & Deploy**.
+Iddaram deploys directly to **Google Cloud Run** from source (`--no-build` with Node.js 22). See [DEPLOYMENT.md](./DEPLOYMENT.md) for Cloud Run deploy commands, Firebase Auth domain setup, and Cloud SQL migration steps.
