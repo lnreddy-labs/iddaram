@@ -2029,42 +2029,37 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
 
   const botSection = $('setup-bot-section');
   if (botSection) {
-    botSection.classList.remove('hidden');
-    if (!botAvail.available) {
-      botSection.innerHTML = `
-        <div class="setup-bot-row">
-          <span class="setup-bot-label">🤖 Bot Mode</span>
-          <span class="setup-bot-only-badge${meta.supportsBot !== false ? ' is-soon' : ''}" title="${escapeHtml(botAvail.reason)}">${escapeHtml(botAvail.modalBadge)}</span>
-        </div>
-      `;
+    if (!isBotRoom) {
+      botSection.classList.add('hidden');
+      botSection.innerHTML = '';
     } else {
-      botSection.innerHTML = `
-        <div class="setup-bot-row">
-          <span class="setup-bot-label">🤖 Bot Difficulty</span>
-          <div class="bot-diff-picker" role="group" aria-label="Bot difficulty">
-            ${VALID_BOT_DIFFICULTIES.map((d) => {
-              const active = d === activeDiff;
-              return `<button type="button" class="bot-diff-btn${active ? ' active' : ''}" data-setup-bot-diff="${d}" aria-pressed="${active ? 'true' : 'false'}">${BOT_DIFF_LABELS[d]}</button>`;
-            }).join('')}
+      botSection.classList.remove('hidden');
+      if (!botAvail.available) {
+        botSection.innerHTML = `
+          <div class="setup-bot-row">
+            <span class="setup-bot-label">🤖 Bot Mode</span>
+            <span class="setup-bot-only-badge${meta.supportsBot !== false ? ' is-soon' : ''}" title="${escapeHtml(botAvail.reason)}">${escapeHtml(botAvail.modalBadge)}</span>
           </div>
-        </div>
-      `;
-      botSection.querySelectorAll('[data-setup-bot-diff]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          audio.click();
-          const diff = btn.dataset.setupBotDiff;
-          if (isBotRoom) {
-            updateRoomBotDifficulty(diff);
-          } else {
-            setBotDifficultyPref(diff);
-            botSection.querySelectorAll('[data-setup-bot-diff]').forEach((b) => {
-              const isAct = b === btn;
-              b.classList.toggle('active', isAct);
-              b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
-            });
-          }
+        `;
+      } else {
+        botSection.innerHTML = `
+          <div class="setup-bot-row">
+            <span class="setup-bot-label">🤖 Bot Difficulty</span>
+            <div class="bot-diff-picker" role="group" aria-label="Bot difficulty">
+              ${VALID_BOT_DIFFICULTIES.map((d) => {
+                const active = d === activeDiff;
+                return `<button type="button" class="bot-diff-btn${active ? ' active' : ''}" data-setup-bot-diff="${d}" aria-pressed="${active ? 'true' : 'false'}">${BOT_DIFF_LABELS[d]}</button>`;
+              }).join('')}
+            </div>
+          </div>
+        `;
+        botSection.querySelectorAll('[data-setup-bot-diff]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            audio.click();
+            updateRoomBotDifficulty(btn.dataset.setupBotDiff);
+          });
         });
-      });
+      }
     }
   }
 
@@ -2101,7 +2096,9 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
       ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
       : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for friend…</button>`;
     const vsBotLockIcon = !isSignedIn() && botAvail.available ? ' <span aria-hidden="true">🔒</span>' : '';
-    const vsBotBtn = `<button type="button" class="btn btn-bot btn-lg" id="modal-play-bot-btn" ${botAvail.available ? '' : `disabled title="${escapeHtml(botAvail.reason)}"`}><span aria-hidden="true">🤖</span> vs Bot${vsBotLockIcon}</button>`;
+    const vsBotBtn = ready
+      ? ''
+      : `<button type="button" class="btn btn-bot btn-lg" id="modal-play-bot-btn" ${botAvail.available ? '' : `disabled title="${escapeHtml(botAvail.reason)}"`}><span aria-hidden="true">🤖</span> vs Bot${vsBotLockIcon}</button>`;
     $('setup-actions').innerHTML = `${primaryBtn}${vsBotBtn}`;
 
     $('modal-start-btn')?.addEventListener('click', () => {
