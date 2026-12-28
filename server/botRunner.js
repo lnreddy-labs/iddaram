@@ -50,6 +50,28 @@ class BotRunner {
     this._nextGen(roomCode);
   }
 
+  cleanupRoom(roomCode) {
+    if (!roomCode) return;
+    const entry = this.timers.get(roomCode);
+    if (entry) {
+      clearTimeout(entry.timer);
+      this.timers.delete(roomCode);
+    }
+    this.generations.delete(roomCode);
+    const plugins = this.botRegistry?.bots instanceof Map
+      ? this.botRegistry.bots.values()
+      : [];
+    for (const plugin of plugins) {
+      if (plugin && typeof plugin.clearRoom === 'function') {
+        try {
+          plugin.clearRoom(roomCode);
+        } catch (err) {
+          console.warn(`[botRunner] clearRoom failed for ${plugin.id}:`, err.message);
+        }
+      }
+    }
+  }
+
   cancelAll() {
     for (const [code, entry] of this.timers.entries()) {
       clearTimeout(entry.timer);
@@ -132,6 +154,7 @@ class BotRunner {
         viewState,
         state,
         seat: bot.seat,
+        roomCode: room.code,
         settings: room.gameSettings,
         difficulty: room.botDifficulty || bot.difficulty || 'medium',
         rng: this.rng,

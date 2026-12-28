@@ -818,7 +818,7 @@ class HubRoomManager {
     this.socketToRoom.delete(socketId);
     const room = this.rooms.get(ref.code);
     if (!room) return null;
-    const player = room.players[ref.seat];
+    const player = room.players.find((p) => p.seat === ref.seat);
     if (!player || player.socketId !== socketId) return null;
     player.connected = false;
     player.socketId = null;
@@ -913,12 +913,23 @@ class HubRoomManager {
 
   cleanupExpired() {
     const now = this.nowFn();
+    const deletedCodes = [];
     for (const [code, room] of this.rooms.entries()) {
       const anyHumanConnected = room.players.some((p) => p.connected && !p.isBot);
       if (!anyHumanConnected && now - room.updatedAt > ROOM_TTL_MS) {
         this.rooms.delete(code);
+        deletedCodes.push(code);
       }
     }
+    if (deletedCodes.length) {
+      const deletedSet = new Set(deletedCodes);
+      for (const [socketId, ref] of this.socketToRoom.entries()) {
+        if (deletedSet.has(ref.code)) {
+          this.socketToRoom.delete(socketId);
+        }
+      }
+    }
+    return deletedCodes;
   }
 
   checkTimeouts() {

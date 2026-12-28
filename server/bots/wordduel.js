@@ -28,8 +28,7 @@ function matchesAllGuesses(candidate, guesses) {
   return true;
 }
 
-function scoreCandidateInfoGain(word, pool) {
-  // Letter frequencies across the remaining candidate pool
+function buildLetterFreq(pool) {
   const freq = Object.create(null);
   for (let i = 0; i < pool.length; i += 1) {
     const w = pool[i];
@@ -42,7 +41,10 @@ function scoreCandidateInfoGain(word, pool) {
       }
     }
   }
+  return freq;
+}
 
+function scoreWordByFreq(word, freq) {
   let score = 0;
   const used = new Set();
   for (let i = 0; i < word.length; i += 1) {
@@ -57,11 +59,12 @@ function scoreCandidateInfoGain(word, pool) {
 
 function chooseHardWord(candidates, rng) {
   if (candidates.length === 1) return candidates[0];
+  const freq = buildLetterFreq(candidates);
   let bestScore = -1;
   let best = [];
   for (let i = 0; i < candidates.length; i += 1) {
     const w = candidates[i];
-    const s = scoreCandidateInfoGain(w, candidates);
+    const s = scoreWordByFreq(w, freq);
     if (s > bestScore) {
       bestScore = s;
       best = [w];

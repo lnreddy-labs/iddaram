@@ -518,7 +518,11 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       relayVoice('voice:leave', { code: payload.code, token: payload.token, reason: 'left_room' });
       const res = rooms.leaveRoom(payload.code, payload.token);
       if (res.error) return cb?.({ ok: false, error: res.error });
-      botRunner.cancel(res.code);
+      if (res.deleted) {
+        botRunner.cleanupRoom(res.code);
+      } else {
+        botRunner.cancel(res.code);
+      }
       socket.leave(res.code);
       if (!res.deleted && res.room) {
         emitRoomState(res.room, 'player:left', {

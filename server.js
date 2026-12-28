@@ -297,10 +297,21 @@ function createIddaramServer(options = {}) {
   // SPA fallback for share links like /?room=ABC123&game=connect4
   app.use(sendIndexHtml);
 
-  const { timerInterval, voiceDisconnectTimers } = attachSocketHandlers(io, rooms, store);
+  const { timerInterval, voiceDisconnectTimers, botRunner } = attachSocketHandlers(io, rooms, store);
 
   const cleanupTimer = setInterval(() => {
-    rooms.cleanupExpired();
+    const deletedCodes = rooms.cleanupExpired();
+    if (Array.isArray(deletedCodes) && deletedCodes.length) {
+      for (const code of deletedCodes) {
+        botRunner?.cleanupRoom(code);
+        for (const key of voiceDisconnectTimers.keys()) {
+          if (key.startsWith(`${code}:`)) {
+            clearTimeout(voiceDisconnectTimers.get(key));
+            voiceDisconnectTimers.delete(key);
+          }
+        }
+      }
+    }
   }, 10 * 60 * 1000);
   if (cleanupTimer.unref) cleanupTimer.unref();
 

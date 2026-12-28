@@ -3,6 +3,7 @@
 // Fair-play per-seat memory store keyed by seat + game identity.
 // Stores ONLY card symbols explicitly revealed via viewState (currently flipped or lastPair).
 const MEMORY_CACHE = new Map();
+const MAX_CACHE_ENTRIES = 1000;
 
 function pickRandom(items, rng) {
   if (!items.length) return null;
@@ -10,15 +11,16 @@ function pickRandom(items, rng) {
   return items[Math.max(0, Math.min(items.length - 1, idx))];
 }
 
-function getCacheKey(viewState, seat) {
+function getCacheKey(viewState, seat, roomCode) {
+  const scope = roomCode ? String(roomCode) : 'default';
   const grid = viewState.gridSize || `${viewState.rows || 4}x${viewState.cols || 4}`;
   const deck = viewState.deck || 'default';
   const round = viewState.roundNumber || 1;
-  return `${seat}:${grid}:${deck}:${round}`;
+  return `${scope}:${seat}:${grid}:${deck}:${round}`;
 }
 
-function getMemory(viewState, seat) {
-  const key = getCacheKey(viewState, seat);
+function getMemory(viewState, seat, roomCode) {
+  const key = getCacheKey(viewState, seat, roomCode);
   const cards = viewState.cards || [];
   const turnCount = viewState.turnCount || 0;
   const matchedPairs = viewState.matchedPairs || 0;
@@ -42,6 +44,10 @@ function getMemory(viewState, seat) {
       seen: new Map(),
       clock: 0,
     };
+    if (MEMORY_CACHE.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = MEMORY_CACHE.keys().next().value;
+      if (oldestKey !== undefined) MEMORY_CACHE.delete(oldestKey);
+    }
     MEMORY_CACHE.set(key, entry);
   } else {
     entry.lastTurnCount = turnCount;
@@ -141,7 +147,7 @@ function getRecallMap(entry, difficulty) {
   return out;
 }
 
-function chooseAction({ viewState, seat, difficulty = 'medium', rng = Math.random } = {}) {
+function chooseAction({ viewState, seat, roomCode, difficulty = 'medium', rng = Math.random } = {}) {
   if (!viewState || viewState.status !== 'playing') return null;
   if (viewState.turnSeat !== seat) return null;
 
@@ -162,7 +168,7 @@ function chooseAction({ viewState, seat, difficulty = 'medium', rng = Math.rando
 
   const level = difficulty === 'easy' || difficulty === 'hard' ? difficulty : 'medium';
 
-  const entry = getMemory(viewState, seat);
+  const entry = getMemory(viewState, seat, roomCode);
   recordVisibleCards(entry, viewState);
   const recalled = getRecallMap(entry, level);
 
@@ -214,6 +220,16 @@ function chooseAction({ viewState, seat, difficulty = 'medium', rng = Math.rando
   return { action: 'flip', payload: { index: pickRandom(pool, rng) } };
 }
 
+function clearRoom(roomCode) {
+  if (!roomCode) return;
+  const prefix = `${String(roomCode)}:`;
+  for (const key of MEMORY_CACHE.keys()) {
+    if (key.startsWith(prefix)) {
+      MEMORY_CACHE.delete(key);
+    }
+  }
+}
+
 function resetMemory() {
   MEMORY_CACHE.clear();
 }
@@ -221,5 +237,6 @@ function resetMemory() {
 module.exports = {
   id: 'memory',
   chooseAction,
+  clearRoom,
   resetMemory,
 };

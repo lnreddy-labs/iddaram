@@ -490,3 +490,101 @@ test('Missing bot plugin guard rejects botless games and keeps isBotThinking fal
   assert.equal(runner.isBotThinking(rawRoom.code), false);
   runner.cancelAll();
 });
+
+test('multi-room isolation: memory bot cache, BotRunner.cleanupRoom, and cleanupExpired', () => {
+  const memoryBot = require('../server/bots/memory');
+  memoryBot.resetMemory();
+
+  // Room A sees 🍎 at index 0 & 1; Room B sees 🍕 at index 0 & 1 on identical grid/deck/round
+  const baseView = (cards, flippedIndices) => ({
+    status: 'playing',
+    turnSeat: 1,
+    gridSize: '4x4',
+    deck: 'cozy',
+    roundNumber: 1,
+    turnCount: 2,
+    matchedPairs: 0,
+    flippedIndices,
+    cards,
+    lastPair: null,
+  });
+
+  const makeCards = (revealedMap) =>
+    Array.from({ length: 16 }, (_, i) => ({
+      matchedBy: null,
+      symbol: revealedMap[i] ?? null,
+    }));
+
+  // Teach Room A about index 0=🍎 and index 1=🍎 (via separate reveals)
+  memoryBot.chooseAction({
+    viewState: baseView(makeCards({ 0: '🍎' }), [0]),
+    seat: 1,
+    roomCode: 'ROOM_A',
+    difficulty: 'hard',
+    rng: () => 0.1,
+  });
+  memoryBot.chooseAction({
+    viewState: {
+      ...baseView(makeCards({ 2: '🍌' }), [2]),
+      turnCount: 3,
+      lastPair: { indices: [0, 1], symbols: ['🍎', '🍎'], matched: false },
+    },
+    seat: 1,
+    roomCode: 'ROOM_A',
+    difficulty: 'hard',
+    rng: () => 0.1,
+  });
+
+  // Teach Room B something completely different at index 0 (should NOT clobber Room A)
+  memoryBot.chooseAction({
+    viewState: baseView(makeCards({ 0: '🍕' }), [0]),
+    seat: 1,
+    roomCode: 'ROOM_B',
+    difficulty: 'hard',
+    rng: () => 0.1,
+  });
+
+  // Room A still remembers index 0 & 1 are 🍎 and picks one of them on flip 1!
+  const moveA = memoryBot.chooseAction({
+    viewState: { ...baseView(makeCards({}), []), turnCount: 4 },
+    seat: 1,
+    roomCode: 'ROOM_A',
+    difficulty: 'hard',
+    rng: () => 0.9,
+  });
+  assert.ok(moveA && (moveA.payload.index === 0 || moveA.payload.index === 1));
+
+  // cleanupRoom removes generations, timers, and calls plugin.clearRoom(roomCode)
+  const cleared = [];
+  const fakeBotReg = new BotRegistry('/nonexistent');
+  fakeBotReg.register({
+    id: 'memory',
+    chooseAction: memoryBot.chooseAction,
+    clearRoom: (code) => {
+      cleared.push(code);
+      memoryBot.clearRoom(code);
+    },
+  });
+
+  const registry = new GameRegistry('/nonexistent');
+  let now = 1000;
+  const rooms = new HubRoomManager(registry, { nowFn: () => now });
+  const runner = new BotRunner({ rooms, registry, botRegistry: fakeBotReg });
+  runner.cancel('ROOM_A');
+  assert.equal(runner.generations.has('ROOM_A'), true);
+  runner.cleanupRoom('ROOM_A');
+  assert.equal(runner.generations.has('ROOM_A'), false);
+  assert.equal(runner.timers.has('ROOM_A'), false);
+  assert.deepEqual(cleared, ['ROOM_A']);
+
+  // cleanupExpired returns deleted room codes and cleans socketToRoom
+  const { room } = rooms.createRoom({ hostName: 'X', socketId: 'sock-exp' });
+  rooms.disconnectSocket('sock-exp');
+  rooms.socketToRoom.set('sock-stale', { code: room.code, seat: 0 });
+  now += 4 * 60 * 60 * 1000; // > 3h TTL
+  const deleted = rooms.cleanupExpired();
+  assert.deepEqual(deleted, [room.code]);
+  assert.equal(rooms.socketToRoom.has('sock-stale'), false);
+  memoryBot.resetMemory();
+});
+
