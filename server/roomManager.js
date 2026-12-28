@@ -269,7 +269,7 @@ class HubRoomManager {
     return { room, difficulty: normalized };
   }
 
-  joinRoom({ code, name, avatar, uid, token, socketId } = {}) {
+  joinRoom({ code, name, avatar, uid, clearUid = false, token, socketId } = {}) {
     const normalized = normalizeRoomCode(code);
     const room = this.rooms.get(normalized);
     if (!room) return { error: 'Room not found. Double-check the code or link.' };
@@ -286,7 +286,12 @@ class HubRoomManager {
         existing.connected = Boolean(socketId);
         if (name) existing.name = sanitizeName(name, existing.name);
         if (avatar) existing.avatar = sanitizeAvatar(avatar, existing.avatar);
-        if (uid !== undefined) existing.uid = sanitizeUid(uid);
+        const cleanedUid = sanitizeUid(uid);
+        if (clearUid) {
+          existing.uid = null;
+        } else if (cleanedUid) {
+          existing.uid = cleanedUid;
+        }
         if (socketId) {
           this.socketToRoom.set(socketId, { code: room.code, seat: existing.seat });
         }

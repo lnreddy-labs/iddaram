@@ -259,3 +259,54 @@ test('room:createBot and room:addBot reject guests with AUTH_REQUIRED and allow 
   }
 });
 
+test('late auth hydration syncs uid on hub:chat and voice:* without leaking uid to partner', () => {
+  const ctx = setupRoom({ hostUid: null, guestUid: null });
+  try {
+    let chatRes = null;
+    ctx.s0.trigger('hub:chat', { code: ctx.code, token: ctx.hostToken, uid: 'uid-late-host', text: 'hey!' }, (res) => {
+      chatRes = res;
+    });
+    assert.equal(chatRes.ok, true);
+    assert.equal(ctx.rooms.getRoom(ctx.code).players[0].uid, 'uid-late-host');
+    assert.equal(ctx.roomEmits.filter((e) => e.ev === 'hub:chat').length, 1);
+
+    let inviteRes = null;
+    ctx.s1.trigger('voice:invite', { code: ctx.code, token: ctx.guestToken, uid: 'uid-late-guest' }, (res) => {
+      inviteRes = res;
+    });
+    assert.equal(inviteRes.ok, true);
+    assert.equal(ctx.rooms.getRoom(ctx.code).players[1].uid, 'uid-late-guest');
+
+    const inviteEvt = ctx.s0.received.find((m) => m.ev === 'voice:invite');
+    assert.ok(inviteEvt, 'host should receive voice:invite');
+    assert.equal(inviteEvt.payload.uid, undefined, 'uid must not be forwarded in voice relay payload');
+
+    ctx.s1.trigger('voice:pcm', { code: ctx.code, token: ctx.guestToken, uid: 'uid-late-guest', pcm: Buffer.alloc(640), sampleRate: 16000 });
+    assert.equal(ctx.s0.volatileReceived.length, 1);
+    assert.equal(ctx.s0.volatileReceived[0].payload.uid, undefined);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('room:join reconnect with null uid preserves existing uid; clearUid clears it explicitly', () => {
+  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+  try {
+    const s0Reconnect = ctx.s0;
+    let resKeep = null;
+    s0Reconnect.trigger('room:join', { code: ctx.code, token: ctx.hostToken, uid: null }, (res) => {
+      resKeep = res;
+    });
+    assert.equal(resKeep.ok, true);
+    assert.equal(ctx.rooms.getRoom(ctx.code).players[0].uid, 'uid-host', 'null uid on reconnect must not erase signed-in uid');
+
+    let resClear = null;
+    s0Reconnect.trigger('room:join', { code: ctx.code, token: ctx.hostToken, uid: null, clearUid: true }, (res) => {
+      resClear = res;
+    });
+    assert.equal(resClear.ok, true);
+    assert.equal(ctx.rooms.getRoom(ctx.code).players[0].uid, null, 'explicit clearUid must clear uid');
+  } finally {
+    ctx.cleanup();
+  }
+});

@@ -1677,13 +1677,19 @@ function renderVoiceUI() {
 const voiceChat = new VoiceChat({
   socket,
   audioEl: $('voice-remote-audio'),
-  getRoomAuth: () => ({ code: state.roomCode, token: state.token, seat: state.room?.mySeat }),
+  getRoomAuth: () => ({
+    code: state.roomCode,
+    token: state.token,
+    seat: state.room?.mySeat,
+    uid: state.user?.uid || null,
+  }),
   onChange: (snap) => {
     state.voice = snap;
     renderVoiceUI();
   },
   onToast: showToast,
   onChime: () => audio.turnPing(),
+  onAuthRequired: () => openSignInGate('voice'),
 });
 
 // Clean Leave Room (notifies server, clears token, resets URL)
@@ -2334,9 +2340,14 @@ function syncTurnAlert() {
   }
 }
 
-function rejoinActiveRoomIfNeeded() {
+function rejoinActiveRoomIfNeeded({ clearUid = false } = {}) {
   if (!state.roomCode || !state.token) return;
-  socket.emit('room:join', { code: state.roomCode, token: state.token, uid: state.user?.uid || null }, (res) => {
+  socket.emit('room:join', {
+    code: state.roomCode,
+    token: state.token,
+    uid: clearUid ? null : (state.user?.uid || null),
+    clearUid,
+  }, (res) => {
     if (res?.ok && res.state) {
       state.room = res.state;
       state.roomCode = res.state.code;
@@ -2848,6 +2859,11 @@ function initCloudAuth() {
     state.user = user || null;
     renderAuthUI();
     if (!user) return;
+
+    // Immediately sync uid onto the active room so voice, chat, bot, and opponent history work
+    if (state.roomCode && state.token) {
+      rejoinActiveRoomIfNeeded();
+    }
 
     if (state.lastFinishedMatch) {
       const pending = state.lastFinishedMatch;
@@ -3524,15 +3540,17 @@ function wireUI() {
     handleGoogleSignIn();
   });
   const sendChatMessage = (text, clearInput = null) => {
-    requireSignIn('chat', () => {
-      if (clearInput) clearInput();
-      socket.emit('hub:chat', { code: state.roomCode, token: state.token, text }, (res) => {
-        if (res?.code === 'AUTH_REQUIRED') {
-          requireSignIn('chat', () => sendChatMessage(text));
-        } else if (res && res.ok === false && res.error) {
-          showToast(res.error);
-        }
-      });
+    if (!isSignedIn()) {
+      requireSignIn('chat', () => sendChatMessage(text, clearInput));
+      return;
+    }
+    if (clearInput) clearInput();
+    socket.emit('hub:chat', { code: state.roomCode, token: state.token, uid: state.user?.uid || null, text }, (res) => {
+      if (res?.code === 'AUTH_REQUIRED') {
+        openSignInGate('chat');
+      } else if (res && res.ok === false && res.error) {
+        showToast(res.error);
+      }
     });
   };
   document.querySelectorAll('.chat-quick button').forEach((btn) => {
@@ -3782,15 +3800,17 @@ function wireUI() {
   $('playlist-start-btn').addEventListener('click', () => {
     if (state.playlistPicked.length < 2) return showToast('Pick at least 2 games!');
     const stake = $('playlist-stake')?.value?.trim() || '';
-    requireSignIn('playlist', () => {
-      socket.emit('playlist:start', { code: state.roomCode, token: state.token, gameIds: state.playlistPicked, stake }, (res) => {
-        if (res?.code === 'AUTH_REQUIRED') {
-          requireSignIn('playlist', openPlaylistModal);
-          return;
-        }
-        if (!res?.ok) return showToast(res?.error || 'Could not start playlist');
-        $('modal-playlist').classList.add('hidden');
-      });
+    if (!isSignedIn()) {
+      requireSignIn('playlist', openPlaylistModal);
+      return;
+    }
+    socket.emit('playlist:start', { code: state.roomCode, token: state.token, uid: state.user?.uid || null, gameIds: state.playlistPicked, stake }, (res) => {
+      if (res?.code === 'AUTH_REQUIRED') {
+        openSignInGate('playlist');
+        return;
+      }
+      if (!res?.ok) return showToast(res?.error || 'Could not start playlist');
+      $('modal-playlist').classList.add('hidden');
     });
   });
 
@@ -3857,7 +3877,11 @@ function wireUI() {
   });
   $('account-signout-btn')?.addEventListener('click', async () => {
     audio.click();
+    if (state.voice.status !== 'idle') voiceChat.hangup(true);
     await signOutGoogle();
+    if (state.roomCode && state.token) {
+      rejoinActiveRoomIfNeeded({ clearUid: true });
+    }
     $('modal-account')?.classList.add('hidden');
     showToast('Signed out.');
   });

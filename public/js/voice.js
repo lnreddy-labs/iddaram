@@ -257,13 +257,14 @@ function downsampleToInt16(float32, inputRate, targetRate) {
 }
 
 export class VoiceChat {
-  constructor({ socket, audioEl, getRoomAuth, onChange, onToast, onChime }) {
+  constructor({ socket, audioEl, getRoomAuth, onChange, onToast, onChime, onAuthRequired }) {
     this.socket = socket;
     this.audioEl = audioEl;
     this.getRoomAuth = getRoomAuth || (() => ({}));
     this.onChange = onChange || (() => {});
     this.onToast = onToast || (() => {});
     this.onChime = onChime || (() => {});
+    this.onAuthRequired = onAuthRequired || (() => {});
 
     this.status = 'idle'; // 'idle' | 'requesting' | 'calling' | 'ringing' | 'connecting' | 'connected'
     this.mode = 'p2p'; // 'p2p' | 'relay'
@@ -1269,6 +1270,12 @@ export class VoiceChat {
     this.socket.emit('voice:invite', this._auth(), (res) => {
       if (sessionId !== this.callSessionId) return;
       if (res && res.ok === false) {
+        if (res.code === 'AUTH_REQUIRED') {
+          this.onToast(res.error || 'Sign in with Google to use live voice.');
+          this.hangup(false);
+          this.onAuthRequired();
+          return;
+        }
         this.onToast('Partner is not in the room yet.');
         this.hangup(false);
       }
@@ -1301,6 +1308,12 @@ export class VoiceChat {
     this.socket.emit('voice:accept', this._auth(), (res) => {
       if (sessionId !== this.callSessionId) return;
       if (res && res.ok === false) {
+        if (res.code === 'AUTH_REQUIRED') {
+          this.onToast(res.error || 'Sign in with Google to use live voice.');
+          this.hangup(false);
+          this.onAuthRequired();
+          return;
+        }
         this.onToast('Partner disconnected before call connected.');
         this.hangup(false);
       }

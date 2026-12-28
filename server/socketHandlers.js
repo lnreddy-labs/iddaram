@@ -2,6 +2,7 @@
 
 const { BotRegistry } = require('./botRegistry');
 const { BotRunner } = require('./botRunner');
+const { sanitizeUid } = require('./roomManager');
 
 const REACTION_WHITELIST = ['❤️', '😂', '🔥', '👏', '🎉', '🥺', '😜', '😮', '🏆', '☕', 'Your turn!', 'Nice move!', 'Ooh close!', 'Rematch!'];
 
@@ -30,6 +31,13 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
 
   function isSignedIn(player) {
     return Boolean(player && player.uid);
+  }
+
+  function syncPlayerUid(player, rawUid) {
+    const cleaned = sanitizeUid(rawUid);
+    if (player && !isSignedIn(player) && cleaned) {
+      player.uid = cleaned;
+    }
   }
 
   let botRunner = null;
@@ -158,10 +166,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
     socket.on('room:addBot', (payload = {}, cb) => {
       try {
         const player = resolvePlayerByToken(payload.code, payload.token);
-        const payloadUid = typeof payload.uid === 'string' && payload.uid.trim() ? payload.uid.trim().slice(0, 128) : null;
-        if (player && !isSignedIn(player) && payloadUid) {
-          player.uid = payloadUid;
-        }
+        syncPlayerUid(player, payload.uid);
         if (player && !isSignedIn(player)) {
           if (typeof cb === 'function') {
             cb({ ok: false, error: 'Sign in with Google to play against Iddaram Bot.', code: 'AUTH_REQUIRED' });
@@ -202,6 +207,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
           name: payload.name,
           avatar: payload.avatar,
           uid: payload.uid,
+          clearUid: Boolean(payload.clearUid),
           token: payload.token,
           socketId: socket.id,
         });
@@ -332,6 +338,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
 
     socket.on('playlist:start', (payload = {}, cb) => {
       const player = resolvePlayerByToken(payload.code, payload.token);
+      syncPlayerUid(player, payload.uid);
       if (player && !isSignedIn(player)) {
         return cb?.({ ok: false, error: 'Sign in with Google to host a Game Night.', code: 'AUTH_REQUIRED' });
       }
@@ -406,6 +413,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
 
     socket.on('hub:chat', (payload = {}, cb) => {
       const player = resolvePlayerByToken(payload.code, payload.token);
+      syncPlayerUid(player, payload.uid);
       if (player && !isSignedIn(player)) {
         return cb?.({ ok: false, error: 'Sign in with Google to send messages.', code: 'AUTH_REQUIRED' });
       }
@@ -441,6 +449,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
 
     const requireVoiceAuth = (payload, cb) => {
       const ref = resolveVoiceRef(payload, { bindSocket: false });
+      if (ref) syncPlayerUid(ref.player, payload?.uid);
       if (!ref || !isSignedIn(ref.player)) {
         cb?.({ ok: false, error: 'Sign in with Google to use live voice.', code: 'AUTH_REQUIRED' });
         return false;
@@ -455,7 +464,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       if (!partner) return false;
       const target = io.sockets.sockets.get(partner.socketId);
       if (!target) return false;
-      const { code: _c, token: _t, ...clean } = payload;
+      const { code: _c, token: _t, uid: _u, ...clean } = payload;
       const emitter = volatile ? target.volatile : target;
       emitter.emit(eventName, {
         ...clean,
