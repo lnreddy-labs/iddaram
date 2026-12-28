@@ -151,6 +151,7 @@ function buildShell(size) {
         await lastCtx.sendAction('place', { index: idx, letter: selectedLetter });
       } finally {
         pendingMove = false;
+        if (root && lastState) render(lastState, lastCtx);
       }
     });
     slot.appendChild(btn);
@@ -444,6 +445,9 @@ export default {
   },
 
   update(gameState, event, ctx) {
+    if (event && event.type === 'place' && event.seat === (ctx?.mySeat ?? 0)) {
+      pendingMove = false;
+    }
     handleFeedback(gameState, event, ctx);
     render(gameState, ctx);
   },
