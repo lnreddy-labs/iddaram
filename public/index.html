@@ -10,12 +10,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="preload" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/css/fonts.css" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23E05A47'/%3E%3Ccircle cx='24' cy='32' r='10' fill='%23FAF7F2'/%3E%3Ccircle cx='40' cy='32' r='10' fill='%23F6C96E'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/hub.css" />
+  <link rel="stylesheet" href="/css/home.css" />
+  <link rel="stylesheet" href="/css/lobby.css" />
 </head>
 <body>
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
@@ -36,34 +38,44 @@
       </button>
 
       <div class="topbar-actions">
-        <button type="button" class="icon-btn pwa-install-btn hidden" id="pwa-install-btn" title="Install Iddaram app" aria-label="Install app">
-          <span aria-hidden="true">📲</span><span>Install</span>
-        </button>
-
-        <button type="button" class="icon-btn room-pill hidden" id="header-room-pill" title="Copy invite link">
+        <button type="button" class="icon-btn room-pill hidden" id="header-room-pill" title="Copy invite link" aria-label="Copy invite link">
           <span class="room-pill-label">ROOM</span>
           <strong id="header-room-code">------</strong>
         </button>
 
+        <!-- Desktop (>=900px): inline labelled line-icon actions. Hidden on mobile (mirrored in #menu-sheet). -->
+        <div class="topbar-inline" role="group" aria-label="Quick actions">
+          <button type="button" class="icon-btn tb-btn pwa-install-btn hidden" id="pwa-install-btn" title="Install Iddaram app" aria-label="Install app">
+            <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="tb-label">Install</span>
+          </button>
+          <button type="button" class="icon-btn tb-btn" id="history-btn" title="Stats &amp; History" aria-label="Stats and History">
+            <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+            <span class="tb-label">Stats</span>
+          </button>
+          <button type="button" class="icon-btn tb-btn" id="theme-btn" title="Themes &amp; Settings" aria-label="Themes and Settings">
+            <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1" fill="currentColor"/><circle cx="6.5" cy="12.5" r="1" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.670-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/></svg>
+            <span class="tb-label">Theme</span>
+          </button>
+          <button type="button" class="icon-btn tb-btn tb-icon-only" id="sound-toggle-btn" title="Mute / Unmute" aria-label="Sound on" aria-pressed="false"></button>
+        </div>
+
         <button type="button" class="icon-btn auth-signin-btn" id="auth-signin-btn" title="Sign in with Google to sync profile and history" aria-label="Sign in with Google">
-          <svg class="google-g-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <svg class="google-g-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/>
-            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.450 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/>
             <path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.11z"/>
             <path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
           </svg>
           <span class="auth-btn-label">Sign in</span>
         </button>
 
-        <button type="button" class="icon-btn auth-user-btn hidden" id="auth-user-btn" title="Google Account & Cloud Sync" aria-label="Account">
+        <button type="button" class="icon-btn auth-user-btn hidden" id="auth-user-btn" title="Google Account &amp; Cloud Sync" aria-label="Account">
           <img id="auth-user-photo" class="auth-avatar-img hidden" alt="" referrerpolicy="no-referrer" />
           <span id="auth-user-fallback" class="auth-avatar-fallback" aria-hidden="true">👤</span>
           <span id="auth-user-name" class="auth-user-name">Account</span>
         </button>
 
-        <button type="button" class="icon-btn" id="history-btn" title="Stats & History" aria-label="Stats and History">📊</button>
-        <button type="button" class="icon-btn" id="theme-btn" title="Themes & Settings" aria-label="Themes and Settings">🎨</button>
-        <button type="button" class="icon-btn" id="sound-toggle-btn" title="Mute / Unmute" aria-label="Toggle sound">🔊</button>
         <button type="button" class="icon-btn leave-btn hidden" id="leave-room-btn" aria-label="Leave room">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -72,8 +84,78 @@
           </svg>
           <span>Leave</span>
         </button>
+
+        <!-- Mobile (<900px): opens the bottom-sheet menu -->
+        <button type="button" class="icon-btn tb-btn tb-icon-only menu-btn" id="menu-btn" aria-label="Open menu" aria-haspopup="dialog" aria-controls="menu-sheet" aria-expanded="false">
+          <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
       </div>
     </header>
+
+    <!-- Mobile menu bottom sheet (rows proxy clicks to the header buttons above) -->
+    <div id="menu-sheet" class="modal-backdrop sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="menu-sheet-title">
+      <div class="modal-card sheet-card">
+        <div class="sheet-grabber" aria-hidden="true"></div>
+        <div class="modal-head">
+          <h3 id="menu-sheet-title">Menu</h3>
+          <button type="button" class="btn btn-ghost btn-sm sheet-close" data-close="menu-sheet" aria-label="Close menu">✕</button>
+        </div>
+        <div class="menu-account" id="menu-account">
+          <span class="menu-account-avatar" id="menu-account-avatar" aria-hidden="true">🦊</span>
+          <div class="menu-account-meta">
+            <strong id="menu-account-name">Player</strong>
+            <span id="menu-account-sub" class="menu-guest-badge">Guest</span>
+          </div>
+          <button type="button" class="menu-link" id="menu-signin-btn">Save my progress</button>
+          <button type="button" class="menu-link hidden" id="menu-account-btn">Account</button>
+        </div>
+        <div class="menu-rows">
+          <button type="button" class="menu-row hidden" id="menu-install-btn">
+            <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="menu-row-label">Install app</span>
+            <svg class="li menu-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <button type="button" class="menu-row" id="menu-history-btn">
+            <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+            <span class="menu-row-label">Stats &amp; history</span>
+            <svg class="li menu-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <button type="button" class="menu-row" id="menu-theme-btn">
+            <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1" fill="currentColor"/><circle cx="6.5" cy="12.5" r="1" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/></svg>
+            <span class="menu-row-label">Theme &amp; settings</span>
+            <svg class="li menu-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <button type="button" class="menu-row" id="menu-sound-btn" role="switch" aria-checked="true">
+            <span class="menu-sound-icon" id="menu-sound-icon" aria-hidden="true"></span>
+            <span class="menu-row-label">Sound</span>
+            <span class="menu-switch" aria-hidden="true"><i></i></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Profile edit sheet (bottom sheet on mobile, modal on desktop) -->
+    <div id="profile-sheet" class="modal-backdrop sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-sheet-title">
+      <div class="modal-card sheet-card">
+        <div class="sheet-grabber" aria-hidden="true"></div>
+        <div class="modal-head">
+          <h3 id="profile-sheet-title">Your profile</h3>
+          <button type="button" class="btn btn-ghost btn-sm sheet-close" data-close="profile-sheet" aria-label="Close">✕</button>
+        </div>
+        <div class="field">
+          <label for="player-name">Your name</label>
+          <div class="name-input-wrap">
+            <input id="player-name" class="input" type="text" maxlength="20" placeholder="e.g. SunnyFox" autocomplete="nickname" required />
+            <button type="button" class="shuffle-name-btn" id="sheet-shuffle-btn" title="Roll a random nickname" aria-label="Generate random nickname">🎲</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label" id="player-avatars-label">Avatar</span>
+          <div class="avatar-grid" id="player-avatars" role="radiogroup" aria-labelledby="player-avatars-label"></div>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" id="profile-done-btn">Done</button>
+      </div>
+    </div>
 
     <div id="cold-start-banner" class="cold-start-banner hidden" role="status" aria-live="polite">
       ☕ Waking up the game server… usually takes a few seconds
@@ -81,94 +163,142 @@
 
     <main class="main-content">
       <!-- HOME VIEW (Game-First + Single Smart Profile) -->
-      <section id="view-home" class="view">
-        <div class="hero">
-          <div class="eyebrow">Made for two</div>
-          <h1>Pick a game.<br />Play <em>together</em> online.</h1>
-          <p class="hero-sub">
-            Pick a nickname, then tap any game to invite a friend — or enter a room code to join theirs.
-          </p>
-        </div>
+      <section id="view-home" class="view home-view">
+        <div class="home-hero">
+          <div class="hero-copy">
+            <h1 class="hero-title">Play with a <em>friend</em>, anywhere.</h1>
+            <ul class="hero-chips" aria-label="Highlights">
+              <li class="hero-chip"><span aria-hidden="true">🎮</span> <span id="hero-game-count">18</span> games</li>
+              <li class="hero-chip"><span aria-hidden="true">🎙️</span> Live voice</li>
+              <li class="hero-chip"><span aria-hidden="true">📲</span> No download</li>
+            </ul>
 
-        <!-- Auto-shown when opening an invite link ?room=ABC123 -->
-        <div id="invite-preview" class="invite-preview hidden"></div>
+            <!-- Auto-shown when opening an invite link ?room=ABC123 -->
+            <div id="invite-preview" class="invite-preview hidden"></div>
 
-        <!-- Single crisp setup bar -->
-        <div class="card profile-card">
-          <div class="mode-tabs" role="tablist">
-            <button type="button" class="mode-tab active" id="tab-start" role="tab" aria-selected="true">Start a Game</button>
-            <button type="button" class="mode-tab" id="tab-join" role="tab" aria-selected="false">Join with Code</button>
-          </div>
+            <!-- Compact "You" card + one clear action -->
+            <div class="card you-card" id="you-card">
+              <div class="you-row">
+                <button type="button" class="you-avatar" id="you-avatar-btn" aria-label="Change avatar and name">🦊</button>
+                <div class="you-name-wrap">
+                  <span class="you-label">You</span>
+                  <strong class="you-name" id="you-name">Player</strong>
+                </div>
+                <button type="button" class="round-btn" id="edit-profile-btn" title="Edit name &amp; avatar" aria-label="Edit name and avatar" aria-haspopup="dialog" aria-controls="profile-sheet">
+                  <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                </button>
+                <button type="button" class="round-btn shuffle-btn" id="shuffle-name-btn" title="Roll a random nickname" aria-label="Generate random nickname"><span aria-hidden="true">🎲</span></button>
+              </div>
 
-          <div class="profile-row">
-            <div class="field profile-name-field">
-              <label for="player-name">Your name</label>
-              <div class="name-input-wrap">
-                <input id="player-name" class="input" type="text" maxlength="20" placeholder="e.g. SunnyFox" required />
-                <button type="button" class="shuffle-name-btn" id="shuffle-name-btn" title="Roll a random nickname" aria-label="Generate random nickname">🎲</button>
+              <div class="you-actions">
+                <button type="button" class="btn btn-primary btn-block btn-xl" id="quick-create-btn">
+                  <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+                  <span>Invite a friend</span>
+                </button>
+                <button type="button" class="btn btn-outline btn-block btn-xl" id="join-toggle-btn" aria-expanded="false" aria-controls="panel-join">
+                  <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="1" fill="currentColor"/><circle cx="12" cy="6" r="1" fill="currentColor"/><circle cx="18" cy="6" r="1" fill="currentColor"/><circle cx="6" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="18" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="18" r="1" fill="currentColor"/></svg>
+                  <span>Join with code</span>
+                </button>
+              </div>
+              <div id="create-error" class="form-error hidden" role="alert"></div>
+
+              <div id="panel-join" class="join-panel hidden">
+                <form id="join-form" class="otp-form" autocomplete="off" novalidate>
+                  <label class="otp-label" for="otp-0" id="otp-label">Friend's 6-character code</label>
+                  <div class="otp-row">
+                    <div class="otp-boxes" id="otp-boxes" role="group" aria-labelledby="otp-label">
+                      <input class="otp-box" id="otp-0" data-idx="0" type="text" inputmode="text" autocapitalize="characters" maxlength="6" aria-label="Code character 1" />
+                      <input class="otp-box" data-idx="1" type="text" inputmode="text" autocapitalize="characters" maxlength="6" aria-label="Code character 2" />
+                      <input class="otp-box" data-idx="2" type="text" inputmode="text" autocapitalize="characters" maxlength="6" aria-label="Code character 3" />
+                      <input class="otp-box" data-idx="3" type="text" inputmode="text" autocapitalize="characters" maxlength="6" aria-label="Code character 4" />
+                      <input class="otp-box" data-idx="4" type="text" inputmode="text" autocapitalize="characters" maxlength="6" aria-label="Code character 5" />
+                      <input class="otp-box" data-idx="5" type="text" inputmode="text" autocapitalize="characters" maxlength="6" aria-label="Code character 6" />
+                    </div>
+                    <button type="submit" class="btn btn-secondary join-submit-btn" aria-label="Join friend's room">Join →</button>
+                  </div>
+                  <!-- Canonical value used by the join flow; kept in sync with the boxes above -->
+                  <input id="join-code" class="visually-hidden" type="text" maxlength="6" tabindex="-1" aria-hidden="true" autocomplete="off" />
+                </form>
+                <div id="join-room-hint" class="join-room-hint hidden" role="status"></div>
+                <div id="join-error" class="form-error hidden" role="alert"></div>
               </div>
             </div>
-            <div class="field profile-avatar-field">
-              <label>Avatar</label>
-              <div class="avatar-strip" id="player-avatars"></div>
-            </div>
           </div>
 
-          <div id="panel-join" class="join-panel hidden">
-            <form id="join-form" class="join-form-row">
-              <div class="field" style="flex:1;margin-bottom:0;">
-                <label for="join-code">Friend's 6-character code</label>
-                <input id="join-code" class="input input-code" type="text" maxlength="6" placeholder="ABC123" autocomplete="off" required />
-              </div>
-              <button type="submit" class="btn btn-secondary btn-lg join-submit-btn">Join Friend →</button>
-            </form>
-            <div id="join-room-hint" class="join-room-hint hidden"></div>
-            <div id="join-error" class="form-error hidden"></div>
-          </div>
-
-          <div id="panel-start" class="start-panel">
-            <div class="start-hint">
-              <span>Tap any game below to start right away, or create a room to browse together:</span>
-              <button type="button" class="btn btn-primary btn-sm" id="quick-create-btn">Create Room</button>
-            </div>
-            <div id="create-error" class="form-error hidden"></div>
+          <div class="hero-art" aria-hidden="true">
+            <svg class="seats-svg" viewBox="0 0 360 280" focusable="false">
+              <ellipse class="s-floor" cx="180" cy="236" rx="160" ry="22"/>
+              <!-- connecting dashed path -->
+              <path class="s-dash" d="M120 70 C 170 20, 220 20, 262 70"/>
+              <g class="s-spark"><path d="M176 30 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z"/><path d="M300 34 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z"/><path d="M58 52 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z"/></g>
+              <!-- your seat -->
+              <g class="s-seat-you">
+                <rect class="s-chair" x="40" y="96" width="118" height="104" rx="34"/>
+                <rect class="s-chair-back" x="52" y="70" width="94" height="80" rx="30"/>
+                <rect class="s-cushion" x="58" y="148" width="82" height="34" rx="14"/>
+                <line class="s-leg" x1="70" y1="200" x2="64" y2="226"/>
+                <line class="s-leg" x1="128" y1="200" x2="134" y2="226"/>
+                <circle class="s-avatar-bg" cx="99" cy="112" r="34"/>
+                <text id="hero-seat-avatar" class="s-avatar" x="99" y="126" text-anchor="middle">🦊</text>
+              </g>
+              <!-- friend seat (waiting) -->
+              <g class="s-seat-friend">
+                <rect class="s-chair-ghost" x="208" y="96" width="118" height="104" rx="34"/>
+                <rect class="s-chair-ghost" x="220" y="70" width="94" height="80" rx="30"/>
+                <line class="s-leg s-leg-ghost" x1="238" y1="200" x2="232" y2="226"/>
+                <line class="s-leg s-leg-ghost" x1="296" y1="200" x2="302" y2="226"/>
+                <circle class="s-q-bg" cx="267" cy="112" r="30"/>
+                <text class="s-q" x="267" y="125" text-anchor="middle">?</text>
+                <rect class="s-tag" x="212" y="160" width="110" height="26" rx="13"/>
+                <text class="s-tag-text" x="267" y="177" text-anchor="middle">Waiting for friend…</text>
+              </g>
+              <!-- tiny board on the floor -->
+              <g class="s-board">
+                <rect x="140" y="214" width="80" height="34" rx="8"/>
+                <circle class="s-pc0" cx="160" cy="231" r="6"/>
+                <circle class="s-pc1" cx="200" cy="231" r="6"/>
+              </g>
+            </svg>
           </div>
         </div>
 
-        <!-- Cozy optional Google Sign-In benefits banner (hidden when signed in or dismissed) -->
-        <div id="home-signin-banner" class="home-signin-card hidden" role="region" aria-label="Sign in benefits">
-          <div class="home-signin-head">
-            <div class="home-signin-copy">
-              <strong>Save your scores &amp; favorites across devices</strong>
-              <span>Optional — guests can always play freely.</span>
-            </div>
-            <button type="button" class="btn btn-ghost btn-sm home-signin-dismiss" id="home-signin-dismiss" title="Dismiss" aria-label="Dismiss sign-in tip">✕</button>
-          </div>
-          <div class="home-signin-perks">
-            <span class="home-signin-perk">📊 Head-to-Head History</span>
-            <span class="home-signin-perk">⭐ Synced Favorites &amp; Theme</span>
-            <span class="home-signin-perk">🦊 Keep Your Nickname</span>
-          </div>
-          <div class="home-signin-actions">
-            <button type="button" class="btn btn-soft btn-sm home-signin-cta" id="home-signin-btn">
-              <svg class="google-g-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/>
-                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/>
-                <path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.11z"/>
-                <path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
-              </svg>
-              <span>Continue with Google</span>
-            </button>
-          </div>
+        <!-- Continue with recent friends (hidden when no history) -->
+        <section id="continue-strip" class="continue-strip hidden" aria-labelledby="continue-title">
+          <h2 class="section-label" id="continue-title">Continue with</h2>
+          <div class="continue-row" id="continue-row"></div>
+        </section>
+
+        <!-- Discovery: Tonight's pick + Spin + Game Night -->
+        <section class="discover-row" aria-label="Discover">
+          <div id="featured-slot" class="featured-slot"></div>
+          <button type="button" class="mini-card mini-wheel" id="home-wheel-btn">
+            <span class="mini-copy"><span class="mini-kicker">Can't decide?</span><strong>Spin the wheel</strong></span>
+            <span class="mini-emoji" aria-hidden="true">🎡</span>
+          </button>
+          <button type="button" class="mini-card mini-night" id="home-playlist-btn">
+            <span class="mini-copy"><span class="mini-kicker">Best of 3, 5 or 7</span><strong>Plan a Game Night</strong></span>
+            <span class="mini-emoji" aria-hidden="true">🏆</span>
+          </button>
+        </section>
+
+        <div id="mood-rows-first" class="mood-rows"></div>
+
+        <!-- Slim sign-in nudge (hidden when signed in or dismissed) -->
+        <div id="home-signin-banner" class="signin-nudge hidden" role="region" aria-label="Sign in benefits">
+          <span class="signin-nudge-text"><span aria-hidden="true">⭐</span> Sign in to keep scores with every friend</span>
+          <button type="button" class="btn btn-soft btn-sm signin-nudge-cta" id="home-signin-btn">
+            <svg class="google-g-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/>
+              <path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.11z"/>
+              <path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+          <button type="button" class="nudge-x" id="home-signin-dismiss" title="Dismiss" aria-label="Dismiss sign-in tip">✕</button>
         </div>
 
-        <div class="preview-shelf">
-          <div class="preview-shelf-head">
-            <h3>Choose a Game</h3>
-            <span id="preview-count">Loading…</span>
-          </div>
-          <div id="preview-games-grid" class="games-grid"></div>
-        </div>
+        <div id="mood-rows-rest" class="mood-rows"></div>
       </section>
 
       <!-- ROOM LOBBY VIEW -->
@@ -176,21 +306,71 @@
         <div id="scoreboard-slot"></div>
 
         <!-- Focused Waiting Card (shown until friend joins) -->
-        <div id="waiting-banner" class="waiting-card hidden">
-          <div class="waiting-card-main">
-            <span class="waiting-badge">Waiting for friend</span>
-            <h2 id="waiting-title">Share this code to start playing</h2>
-            <p id="waiting-subtitle">Once your friend joins, your game is ready to go.</p>
+        <div id="waiting-banner" class="waiting-card wr-card hidden">
+          <!-- Cozy "two seats" scene: you on the armchair, friend's cushion waiting -->
+          <div class="wr-scene" id="wr-scene">
+            <svg class="wr-scene-art" viewBox="0 0 360 190" aria-hidden="true" focusable="false">
+              <!-- rug -->
+              <ellipse class="wr-rug" cx="180" cy="164" rx="168" ry="22" />
+              <ellipse class="wr-rug-line" cx="180" cy="164" rx="146" ry="14" />
+              <!-- armchair (left) -->
+              <g class="wr-chair">
+                <rect class="wr-leg" x="44" y="150" width="9" height="16" rx="3" />
+                <rect class="wr-leg" x="143" y="150" width="9" height="16" rx="3" />
+                <path class="wr-fabric" d="M46 60 q52 -26 104 0 v62 h-104 z" />
+                <rect class="wr-fabric-shade" x="40" y="112" width="116" height="42" rx="16" />
+                <rect class="wr-fabric" x="56" y="104" width="84" height="24" rx="11" />
+                <rect class="wr-fabric" x="22" y="86" width="34" height="66" rx="16" />
+                <rect class="wr-fabric" x="140" y="86" width="34" height="66" rx="16" />
+                <path class="wr-stitch" d="M64 66 q34 -14 68 0" />
+              </g>
+              <!-- cushion (right) -->
+              <g class="wr-cushion">
+                <ellipse class="wr-fabric-shade" cx="270" cy="150" rx="66" ry="16" />
+                <rect class="wr-fabric" x="204" y="118" width="132" height="34" rx="17" />
+                <path class="wr-stitch" d="M222 130 q48 10 96 0" />
+              </g>
+            </svg>
+            <div class="wr-seat wr-seat-me">
+              <span class="wr-avatar" id="wr-me-avatar" aria-hidden="true">🦊</span>
+              <span class="wr-tag" id="wr-me-name">You (you)</span>
+            </div>
+            <div class="wr-seat wr-seat-friend" id="wr-friend-seat">
+              <span class="wr-avatar wr-avatar-empty" id="wr-friend-avatar" aria-hidden="true">?</span>
+              <span class="wr-tag" id="wr-friend-name"><span class="wr-dot" aria-hidden="true"></span>Waiting for friend…</span>
+            </div>
           </div>
-          <div class="waiting-code-box">
-            <span class="waiting-code-label">ROOM CODE</span>
-            <strong id="waiting-code" class="waiting-code-val">------</strong>
+
+          <div class="wr-head">
+            <h2 id="waiting-title">Invite your friend</h2>
+            <p id="waiting-subtitle" class="wr-sub">Send the link or code — once they join, tap Play!</p>
           </div>
-          <div class="waiting-actions">
-            <button type="button" class="btn btn-primary" id="copy-invite-btn">Copy Invite Link</button>
-            <button type="button" class="btn btn-soft" id="share-invite-btn">Share</button>
-            <button type="button" class="btn btn-ghost" id="waiting-change-btn" title="Pick a different game">Pick Game</button>
+
+          <button type="button" id="waiting-code" class="wr-code" aria-label="Room code, tap to copy" title="Tap to copy code">------</button>
+
+          <div class="wr-body">
+            <div class="wr-actions">
+              <a class="btn btn-lg wr-wa-btn" id="wa-invite-btn" href="https://wa.me/" target="_blank" rel="noopener noreferrer">
+                <svg class="wr-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>
+                Share on WhatsApp
+              </a>
+              <button type="button" class="btn btn-lg wr-copy-btn" id="copy-invite-btn">
+                <svg class="wr-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                <span class="wr-copy-label">Copy invite link</span>
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm wr-more-btn hidden" id="share-invite-btn">More…</button>
+            </div>
+            <div class="wr-qr">
+              <div class="wr-qr-code" id="wr-qr-code" aria-hidden="true"></div>
+              <div class="wr-qr-text">
+                <strong>Same room?</strong>
+                <span>📱 Scan on the other phone</span>
+              </div>
+            </div>
           </div>
+
+          <button type="button" class="wr-change-link" id="waiting-change-btn" title="Pick a different game">Pick a different game →</button>
+          <div class="sr-only" id="wr-live" aria-live="polite"></div>
         </div>
 
         <!-- Selected Game Prompt (when both players are in lobby & one picked a game) -->

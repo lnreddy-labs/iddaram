@@ -12,6 +12,7 @@ import {
   generateRandomNickname,
   extractOpponents,
   filterMatchesByOpponent,
+  getOpponentKey,
 } from './history.js';
 import {
   subscribeAuth,
@@ -105,6 +106,25 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+// Game illustrations (public/js/gameArt.js). Loaded lazily so Home never breaks if the file is missing.
+let gameArtFn = null;
+import('./gameArt.js')
+  .then((mod) => {
+    if (typeof mod?.getGameArt !== 'function') return;
+    gameArtFn = mod.getGameArt;
+    if (state.games.length) renderPreviewShelf();
+    if (state.room) renderGamesGrid();
+  })
+  .catch(() => {});
+
+function gameArtHtml(g) {
+  try {
+    const svg = gameArtFn ? gameArtFn(g.id) : '';
+    if (svg && typeof svg === 'string') return svg;
+  } catch (_) {}
+  return `<span class="art-emoji" aria-hidden="true">${escapeHtml(g.icon || '🎮')}</span>`;
 }
 
 function showToast(msg, onClick = null) {
@@ -438,6 +458,190 @@ function inviteUrl() {
   return url.toString();
 }
 
+// ---------- Invite / waiting card ("two seats") ----------
+function inviteMessage() {
+  const r = state.room;
+  const me = r?.players?.[r.mySeat] || r?.players?.[0];
+  const g = r?.selectedGameId ? state.gamesById.get(r.selectedGameId) : null;
+  const who = me?.name ? `${me.avatar || ''} ${me.name}`.trim() : 'Your friend';
+  const what = g ? `${g.icon} ${g.name}` : 'a game';
+  return `${who} invited you to play ${what} on Iddaram! 💌\nRoom code: ${state.roomCode}\n${inviteUrl()}`;
+}
+
+function renderCodeBoxes(el, code) {
+  if (!el) return;
+  const clean = String(code || '').toUpperCase();
+  if (el.dataset.code === clean) return;
+  el.dataset.code = clean;
+  el.innerHTML = clean
+    .padEnd(6, '-')
+    .slice(0, 6)
+    .split('')
+    .map((ch) => `<span class="wr-code-box" aria-hidden="true">${escapeHtml(ch)}</span>`)
+    .join('');
+  el.setAttribute('aria-label', `Room code ${clean.split('').join(' ')}. Tap to copy`);
+}
+
+let qrModulePromise = null;
+function renderInviteQr(url) {
+  const el = $('wr-qr-code');
+  if (!el || el.dataset.url === url) return;
+  el.dataset.url = url;
+  qrModulePromise = qrModulePromise || import('./qr-bundle.js');
+  qrModulePromise
+    .then(({ qrSvg }) => {
+      if (el.dataset.url === url) el.innerHTML = qrSvg(url, { label: 'Invite QR code' });
+    })
+    .catch((err) => {
+      console.warn('QR unavailable', err);
+      el.closest('.wr-qr')?.classList.add('hidden');
+    });
+}
+
+function setFriendSeat(friend) {
+  const seat = $('wr-friend-seat');
+  const av = $('wr-friend-avatar');
+  const tag = $('wr-friend-name');
+  if (!seat || !av || !tag) return;
+  if (friend) {
+    seat.classList.add('is-joined');
+    av.classList.remove('wr-avatar-empty');
+    av.textContent = friend.avatar || '🐰';
+    tag.textContent = `${friend.name || 'Friend'} joined!`;
+  } else {
+    seat.classList.remove('is-joined');
+    av.classList.add('wr-avatar-empty');
+    av.textContent = '?';
+    tag.innerHTML = '<span class="wr-dot" aria-hidden="true"></span>Waiting for friend…';
+  }
+}
+
+function celebrateFriendJoined(friend) {
+  const name = friend?.name || 'Your friend';
+  state.wrJustCelebrated = true;
+  setFriendSeat(friend);
+  audio.score();
+  haptics([20, 40, 20]);
+  celebrateConfetti(70, { force: true });
+  showToast(`${friend?.avatar || '🎉'} ${name} joined!`);
+  const live = $('wr-live');
+  if (live) live.textContent = `${name} joined the room. Pick a game to play!`;
+  clearTimeout(state.wrCelebrateTimer);
+  state.wrCelebrateTimer = setTimeout(() => {
+    state.wrCelebrating = false;
+    state.wrCelebrateTimer = null;
+    if (state.room) renderRoom(null);
+  }, 1900);
+}
+
+function renderWaitingCard(r, partnerPresent, pickedMeta) {
+  const banner = $('waiting-banner');
+  if (!banner) return;
+  const wasWaiting = state.wrWaitingVisible && state.wrWaitingCode === r.code;
+
+  // Friend just arrived while the waiting card was on screen: hold the card briefly for the "pop" moment.
+  if (partnerPresent && wasWaiting && !state.wrCelebrating && r.players.length === 2) {
+    state.wrCelebrating = true;
+    state.wrWaitingVisible = false;
+    const friend = r.players.find((p) => p.seat !== r.mySeat) || r.players[1];
+    celebrateFriendJoined(friend);
+    return;
+  }
+  if (state.wrCelebrating) return; // keep celebratory state until the timer re-renders
+
+  const waiting = !partnerPresent;
+  banner.classList.toggle('hidden', !waiting);
+  state.wrWaitingVisible = waiting;
+  state.wrWaitingCode = r.code;
+  if (!waiting) return;
+
+  const me = r.players.find((p) => p.seat === r.mySeat) || r.players[0];
+  $('wr-me-avatar').textContent = me?.avatar || state.myAvatar || '🦊';
+  $('wr-me-name').textContent = `${me?.name || 'You'} (you)`;
+  setFriendSeat(null);
+
+  $('waiting-title').textContent = pickedMeta
+    ? `Invite your friend to ${pickedMeta.name} ${pickedMeta.icon}`
+    : 'Invite your friend';
+  $('waiting-subtitle').textContent = pickedMeta
+    ? 'Send the link or code — once they join, tap Play!'
+    : 'Once your friend joins, pick any game below to start.';
+
+  renderCodeBoxes($('waiting-code'), r.code);
+  const url = inviteUrl();
+  $('wa-invite-btn').href = `https://wa.me/?text=${encodeURIComponent(inviteMessage())}`;
+  $('share-invite-btn').classList.toggle('hidden', typeof navigator.share !== 'function');
+  renderInviteQr(url);
+}
+
+// ---------- Home invite preview (?room=CODE) ----------
+function renderInvitePreview(info) {
+  const el = $('invite-preview');
+  if (!el || !info?.exists) return;
+  const g = info.selectedGameId ? state.gamesById.get(info.selectedGameId) : null;
+  const host = info.hostName || 'Your friend';
+  const full = Number(info.playerCount) >= 2;
+  el.classList.add('ip-card');
+  el.setAttribute('role', 'region');
+  el.setAttribute('aria-label', 'Room invitation');
+  el.innerHTML = `
+    <div class="ip-avatar" aria-hidden="true">${escapeHtml(info.hostAvatar || '💌')}</div>
+    <h2 class="ip-title">${escapeHtml(host)} invited you to ${g ? `${escapeHtml(g.name)} ${escapeHtml(g.icon)}` : 'play'}</h2>
+    <p class="ip-meta">Room <strong>${escapeHtml(info.code || '')}</strong></p>
+    ${full
+      ? `<p class="ip-full">This room is full right now (2/2).</p>`
+      : `<button type="button" class="btn btn-primary btn-lg ip-join-btn" id="ip-join-btn">Join ${escapeHtml(host)} →</button>
+         <p class="ip-error hidden" id="ip-error" role="alert"></p>
+         <button type="button" class="ip-change" id="ip-change-btn">Change name/avatar</button>`}
+  `;
+  el.classList.remove('hidden');
+
+  $('ip-join-btn')?.addEventListener('click', () => {
+    const name = ($('player-name')?.value || '').trim() || state.prefs.name || '';
+    if (!name) {
+      focusProfileEditor();
+      showToast('Pick a nickname first!');
+      return;
+    }
+    const btn = $('ip-join-btn');
+    btn.disabled = true;
+    state.prefs = savePrefs({ name, avatar: state.myAvatar });
+    syncProfileToCloud();
+    audio.pop();
+    const code = info.code;
+    socket.emit('room:join', { code, name, avatar: state.myAvatar, uid: state.user?.uid || null, token: loadSession(code) }, (res) => {
+      btn.disabled = false;
+      if (!res?.ok) {
+        const err = $('ip-error');
+        if (err) {
+          err.textContent = res?.error || 'Could not join room.';
+          err.classList.remove('hidden');
+        }
+        return;
+      }
+      state.token = res.token;
+      state.room = res.state;
+      state.roomCode = res.state.code;
+      saveSession(state.roomCode, state.token);
+      audio.score();
+      haptics(15);
+      el.classList.add('hidden');
+      renderRoom(null);
+    });
+  });
+  $('ip-change-btn')?.addEventListener('click', focusProfileEditor);
+}
+
+function focusProfileEditor() {
+  const input = $('player-name');
+  if (input && input.offsetParent !== null) {
+    input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => input.focus({ preventScroll: true }), 250);
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
 function getPlayerName() {
   const raw = $('player-name')?.value?.trim() || state.prefs.name || '';
   if (!raw) {
@@ -452,12 +656,15 @@ function getPlayerName() {
 
 function setHomeMode(mode) {
   state.homeMode = mode;
-  $('tab-start').classList.toggle('active', mode === 'start');
-  $('tab-start').setAttribute('aria-selected', mode === 'start' ? 'true' : 'false');
-  $('tab-join').classList.toggle('active', mode === 'join');
-  $('tab-join').setAttribute('aria-selected', mode === 'join' ? 'true' : 'false');
-  $('panel-start').classList.toggle('hidden', mode !== 'start');
-  $('panel-join').classList.toggle('hidden', mode !== 'join');
+  const joining = mode === 'join';
+  $('panel-join')?.classList.toggle('hidden', !joining);
+  const toggle = $('join-toggle-btn');
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', joining ? 'true' : 'false');
+    toggle.classList.toggle('is-open', joining);
+  }
+  // Callers (e.g. boot with ?room=) may set #join-code right after this call: mirror it into the boxes.
+  if (joining) queueMicrotask(() => syncOtpFromHidden());
 }
 
 async function lookupRoomPreview(code, targetHintEl) {
@@ -491,24 +698,34 @@ async function lookupRoomPreview(code, targetHintEl) {
 
 function renderAvatarPicker() {
   const el = $('player-avatars');
-  if (!el) return;
-  el.innerHTML = state.avatars
-    .slice(0, 8)
-    .map((av) => `<button type="button" class="avatar-opt${av === state.myAvatar ? ' selected' : ''}" data-av="${av}">${av}</button>`)
-    .join('');
-  el.querySelectorAll('.avatar-opt').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.myAvatar = btn.dataset.av;
-      state.prefs = savePrefs({ avatar: state.myAvatar });
-      syncProfileToCloud();
-      el.querySelectorAll('.avatar-opt').forEach((b) => b.classList.toggle('selected', b === btn));
-      audio.click();
+  if (el) {
+    el.innerHTML = state.avatars
+      .slice(0, 8)
+      .map((av) => {
+        const sel = av === state.myAvatar;
+        return `<button type="button" class="avatar-opt${sel ? ' selected' : ''}" data-av="${escapeHtml(av)}" role="radio" aria-checked="${sel ? 'true' : 'false'}" aria-label="Avatar ${escapeHtml(av)}">${escapeHtml(av)}</button>`;
+      })
+      .join('');
+    el.querySelectorAll('.avatar-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.myAvatar = btn.dataset.av;
+        state.prefs = savePrefs({ avatar: state.myAvatar });
+        syncProfileToCloud();
+        el.querySelectorAll('.avatar-opt').forEach((b) => {
+          b.classList.toggle('selected', b === btn);
+          b.setAttribute('aria-checked', b === btn ? 'true' : 'false');
+        });
+        audio.click();
+        haptics(10);
+        refreshYouCard();
+      });
     });
-  });
+  }
+  refreshYouCard();
 }
 
-// Create room helper (used by both clicking any Home game card & "Create Room")
-function createRoomWithGame(preferredGameId = '') {
+// Create room helper (used by Home game tiles, "Invite a friend", friend chips, Spin & Game Night)
+function createRoomWithGame(preferredGameId = '', onCreated = null) {
   const name = getPlayerName();
   if (!name) return;
   const turnTimerSec = Number(state.prefs.turnTimerSec || 0);
@@ -525,8 +742,479 @@ function createRoomWithGame(preferredGameId = '') {
     saveSession(state.roomCode, state.token);
     audio.score();
     renderRoom(null);
+    if (typeof onCreated === 'function') {
+      try { onCreated(); } catch (err) { console.warn('post-create action failed', err); }
+    }
   });
 }
+
+/* ---------- Home: You card, sheets, OTP, discovery ---------- */
+
+const MOOD_ROWS = [
+  { key: 'quick', title: '⚡ Quick & silly', ids: ['rps', 'tictactoe', 'sos', 'airhockey', 'memory'] },
+  { key: 'think', title: '♟️ Think together', ids: ['chess', 'checkers', 'othello', 'connect4', 'battleship', 'dotsboxes'] },
+  { key: 'words', title: '✏️ Words & drawing', ids: ['sketch', 'wordduel', 'trivia'] },
+  { key: 'board', title: '🎲 Board classics', ids: ['ludo', 'snakesladders', 'mancala', 'bingo'] },
+];
+
+const ICON_SOUND_ON = '<svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const ICON_SOUND_OFF = '<svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+
+function currentDisplayName() {
+  return ($('player-name')?.value || '').trim() || state.prefs.name || 'Player';
+}
+
+function refreshYouCard() {
+  const name = currentDisplayName();
+  const av = state.myAvatar || '🦊';
+  if ($('you-name')) $('you-name').textContent = name;
+  if ($('you-avatar-btn')) $('you-avatar-btn').textContent = av;
+  if ($('hero-seat-avatar')) $('hero-seat-avatar').textContent = av;
+  if ($('menu-account-avatar') && !state.user?.photoURL) $('menu-account-avatar').textContent = av;
+  if ($('menu-account-name')) $('menu-account-name').textContent = name;
+}
+
+function syncSoundUI() {
+  const muted = Boolean(audio.muted);
+  const btn = $('sound-toggle-btn');
+  if (btn) {
+    btn.innerHTML = muted ? ICON_SOUND_OFF : ICON_SOUND_ON;
+    btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    btn.setAttribute('aria-label', muted ? 'Sound is off. Turn sound on' : 'Sound is on. Mute sound');
+    btn.title = muted ? 'Unmute' : 'Mute';
+  }
+  if ($('menu-sound-icon')) $('menu-sound-icon').innerHTML = muted ? ICON_SOUND_OFF : ICON_SOUND_ON;
+  $('menu-sound-btn')?.setAttribute('aria-checked', muted ? 'false' : 'true');
+}
+
+let lastSheetTrigger = null;
+function openSheet(id, trigger = null) {
+  const sheet = $(id);
+  if (!sheet) return;
+  lastSheetTrigger = trigger || document.activeElement;
+  sheet.classList.remove('hidden');
+  if (id === 'menu-sheet') {
+    $('menu-btn')?.setAttribute('aria-expanded', 'true');
+    renderMenuSheet();
+  }
+  requestAnimationFrame(() => {
+    const focusEl = id === 'profile-sheet' ? $('player-name') : sheet.querySelector('.menu-row:not(.hidden), .menu-link:not(.hidden), button');
+    focusEl?.focus({ preventScroll: true });
+  });
+}
+
+function closeSheet(id, { restoreFocus = true } = {}) {
+  const sheet = $(id);
+  if (!sheet || sheet.classList.contains('hidden')) return;
+  sheet.classList.add('hidden');
+  if (restoreFocus && lastSheetTrigger && document.contains(lastSheetTrigger)) {
+    lastSheetTrigger.focus?.({ preventScroll: true });
+  }
+}
+
+function renderMenuSheet() {
+  const user = state.user;
+  const avatarEl = $('menu-account-avatar');
+  if (avatarEl) {
+    if (user?.photoURL) {
+      avatarEl.innerHTML = `<img src="${escapeHtml(user.photoURL)}" alt="" referrerpolicy="no-referrer" />`;
+    } else {
+      avatarEl.textContent = state.myAvatar || '🦊';
+    }
+  }
+  if ($('menu-account-name')) $('menu-account-name').textContent = currentDisplayName();
+  const sub = $('menu-account-sub');
+  if (sub) {
+    sub.textContent = user ? (user.email || 'Signed in') : 'Guest';
+    sub.classList.toggle('menu-guest-badge', !user);
+  }
+  $('menu-signin-btn')?.classList.toggle('hidden', Boolean(user));
+  $('menu-account-btn')?.classList.toggle('hidden', !user);
+  $('menu-install-btn')?.classList.toggle('hidden', $('pwa-install-btn')?.classList.contains('hidden') ?? true);
+  $('menu-history-btn')?.classList.toggle('hidden', !HISTORY_ENABLED);
+  syncSoundUI();
+}
+
+/* OTP-style 6-box join code, mirrored into the canonical #join-code input */
+function getOtpBoxes() {
+  return Array.from(document.querySelectorAll('#otp-boxes .otp-box'));
+}
+
+function cleanCode(v) {
+  return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function syncOtpFromHidden() {
+  const val = cleanCode($('join-code')?.value).slice(0, 6);
+  getOtpBoxes().forEach((b, i) => {
+    b.value = val[i] || '';
+    b.classList.toggle('filled', Boolean(b.value));
+  });
+}
+
+function commitOtp({ autoSubmit = false } = {}) {
+  const boxes = getOtpBoxes();
+  const val = boxes.map((b) => b.value).join('').slice(0, 6);
+  const hidden = $('join-code');
+  if (hidden) hidden.value = val;
+  boxes.forEach((b) => b.classList.toggle('filled', Boolean(b.value)));
+  $('join-error')?.classList.add('hidden');
+  if (val.length === 6) lookupRoomPreview(val, $('join-room-hint'));
+  else $('join-room-hint')?.classList.add('hidden');
+  if (autoSubmit && val.length === 6 && state.lastAutoJoinCode !== val) {
+    state.lastAutoJoinCode = val;
+    setTimeout(() => $('join-form')?.requestSubmit(), 40);
+  }
+  if (val.length < 6) state.lastAutoJoinCode = null;
+  return val;
+}
+
+function fillOtpFrom(start, str) {
+  const boxes = getOtpBoxes();
+  let i = start;
+  for (const ch of cleanCode(str)) {
+    if (i > 5) break;
+    boxes[i].value = ch;
+    i += 1;
+  }
+  return i;
+}
+
+function wireOtp() {
+  const boxes = getOtpBoxes();
+  boxes.forEach((box, idx) => {
+    box.addEventListener('focus', () => box.select());
+    box.addEventListener('input', () => {
+      const v = cleanCode(box.value);
+      if (!v) {
+        box.value = '';
+        commitOtp();
+        return;
+      }
+      let next;
+      if (v.length === 1) {
+        box.value = v;
+        next = idx + 1;
+      } else {
+        // Typed over a selected char, autofill or IME: distribute across boxes
+        next = fillOtpFrom(v.length >= 6 ? 0 : idx, v);
+      }
+      if (next <= 5) boxes[next].focus();
+      commitOtp({ autoSubmit: true });
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !box.value && idx > 0) {
+        e.preventDefault();
+        boxes[idx - 1].value = '';
+        boxes[idx - 1].focus();
+        commitOtp();
+      } else if (e.key === 'ArrowLeft' && idx > 0) {
+        e.preventDefault();
+        boxes[idx - 1].focus();
+      } else if (e.key === 'ArrowRight' && idx < 5) {
+        e.preventDefault();
+        boxes[idx + 1].focus();
+      }
+    });
+    box.addEventListener('paste', (e) => {
+      const text = e.clipboardData?.getData('text') || '';
+      const c = cleanCode(text);
+      e.preventDefault();
+      if (!c) return;
+      const next = fillOtpFrom(c.length >= 6 ? 0 : idx, c);
+      boxes[Math.min(next, 5)].focus();
+      commitOtp({ autoSubmit: true });
+    });
+  });
+}
+
+function dayIndex(date = new Date()) {
+  return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+}
+
+function getTonightsPick() {
+  if (!state.games.length) return null;
+  return state.games[dayIndex() % state.games.length];
+}
+
+function buildTileHtml(g, favs) {
+  const isFav = favs.has(g.id);
+  const name = escapeHtml(g.name);
+  return `
+    <div class="game-tile" data-game-id="${escapeHtml(g.id)}" role="button" tabindex="0" aria-label="Play ${name}">
+      <div class="tile-art accent-${escapeHtml(g.accent || 'coral')}">${gameArtHtml(g)}</div>
+      <button type="button" class="tile-fav${isFav ? ' active' : ''}" data-fav="${escapeHtml(g.id)}" aria-pressed="${isFav ? 'true' : 'false'}" aria-label="${isFav ? 'Remove' : 'Add'} ${name} ${isFav ? 'from' : 'to'} favorites">${isFav ? '★' : '☆'}</button>
+      <div class="tile-body">
+        <span class="tile-name">${name}</span>
+        <span class="tile-meta"><span aria-hidden="true">⏱</span> ${escapeHtml(g.duration || '3 min')}</span>
+      </div>
+    </div>`;
+}
+
+function buildMoodRowHtml(row, games, favs) {
+  const headId = `mood-${row.key}-title`;
+  return `
+    <section class="mood-row" data-row="${row.key}" aria-labelledby="${headId}">
+      <div class="mood-head">
+        <h2 class="mood-title" id="${headId}">${escapeHtml(row.title)}</h2>
+        <button type="button" class="see-all" data-see-all="${row.key}" aria-expanded="false">See all <span aria-hidden="true">→</span></button>
+      </div>
+      <div class="tile-scroller">${games.map((g) => buildTileHtml(g, favs)).join('')}</div>
+    </section>`;
+}
+
+function renderFeatured() {
+  const slot = $('featured-slot');
+  if (!slot) return;
+  const g = getTonightsPick();
+  if (!g) {
+    slot.innerHTML = '';
+    return;
+  }
+  slot.innerHTML = `
+    <div class="featured-card" data-game-id="${escapeHtml(g.id)}" role="button" tabindex="0" aria-label="Tonight's pick: play ${escapeHtml(g.name)}">
+      <div class="featured-copy">
+        <span class="featured-kicker">Tonight's pick</span>
+        <strong class="featured-name">${escapeHtml(g.name)}</strong>
+        <span class="featured-tag">${escapeHtml(g.tagline || g.description || '')}</span>
+        <span class="featured-cta">Play now <span aria-hidden="true">→</span></span>
+      </div>
+      <div class="featured-art tile-art accent-${escapeHtml(g.accent || 'coral')}">${gameArtHtml(g)}</div>
+    </div>`;
+}
+
+function getContinueMatches() {
+  const cloud = Array.isArray(state.cloudMatchesCache) ? state.cloudMatchesCache : [];
+  if (state.user && cloud.length) return cloud;
+  return loadLocalHistory();
+}
+
+function renderContinueStrip() {
+  const strip = $('continue-strip');
+  const row = $('continue-row');
+  if (!strip || !row) return;
+  const matches = getContinueMatches();
+  const opponents = extractOpponents(matches);
+  if (!opponents.length) {
+    strip.classList.add('hidden');
+    row.innerHTML = '';
+    return;
+  }
+  // Matches are newest-first: remember the most recent game + position for each friend
+  const lastByKey = new Map();
+  matches.forEach((m, i) => {
+    const key = getOpponentKey(m);
+    if (key && !lastByKey.has(key)) lastByKey.set(key, { i, gameId: m.gameId });
+  });
+  const friends = opponents
+    .filter((o) => lastByKey.has(o.key))
+    .sort((a, b) => lastByKey.get(a.key).i - lastByKey.get(b.key).i)
+    .slice(0, 8);
+  row.innerHTML = friends
+    .map((o) => {
+      const last = lastByKey.get(o.key);
+      const g = state.gamesById.get(last.gameId);
+      const gameName = g?.name || 'Game';
+      return `<button type="button" class="friend-chip" data-friend-game="${escapeHtml(g ? g.id : '')}" aria-label="Play ${escapeHtml(gameName)} with ${escapeHtml(o.name)}. Score ${o.wins} to ${o.losses}">
+        <span class="friend-avatar" aria-hidden="true">${escapeHtml(o.avatar)}</span>
+        <span class="friend-meta"><strong>${escapeHtml(o.name)}</strong><span>${escapeHtml(gameName)} · ${o.wins}–${o.losses}</span></span>
+      </button>`;
+    })
+    .join('');
+  strip.classList.toggle('hidden', friends.length === 0);
+}
+
+async function refreshCloudContinue() {
+  if (!state.user) {
+    state.cloudMatchesCache = null;
+    renderContinueStrip();
+    return;
+  }
+  try {
+    const cloud = await loadCloudMatches(50);
+    state.cloudMatchesCache = Array.isArray(cloud) ? cloud : null;
+  } catch (_) {
+    state.cloudMatchesCache = null;
+  }
+  renderContinueStrip();
+}
+
+function startFromHome(gameId) {
+  audio.pop();
+  haptics(10);
+  createRoomWithGame(gameId || '');
+}
+
+function syncFavButtons(gameId) {
+  const isFav = getFavorites().includes(gameId);
+  document.querySelectorAll(`#view-home [data-fav="${CSS.escape(gameId)}"]`).forEach((btn) => {
+    btn.classList.toggle('active', isFav);
+    btn.textContent = isFav ? '★' : '☆';
+    btn.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+    const name = state.gamesById.get(gameId)?.name || 'game';
+    btn.setAttribute('aria-label', `${isFav ? 'Remove' : 'Add'} ${name} ${isFav ? 'from' : 'to'} favorites`);
+  });
+}
+
+function wireHome() {
+  const home = $('view-home');
+  if (!home || home.dataset.wired) return;
+  home.dataset.wired = '1';
+
+  // Delegated taps on tiles / featured / friend chips / favorites / see-all
+  home.addEventListener('click', (e) => {
+    const fav = e.target.closest('[data-fav]');
+    if (fav) {
+      e.stopPropagation();
+      haptics(8);
+      toggleFavorite(fav.dataset.fav);
+      syncFavButtons(fav.dataset.fav);
+      return;
+    }
+    const seeAll = e.target.closest('[data-see-all]');
+    if (seeAll) {
+      const row = seeAll.closest('.mood-row');
+      const expanded = row?.classList.toggle('is-expanded');
+      seeAll.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      seeAll.innerHTML = expanded ? 'Show less' : 'See all <span aria-hidden="true">→</span>';
+      audio.click();
+      return;
+    }
+    const friend = e.target.closest('[data-friend-game]');
+    if (friend) {
+      startFromHome(friend.dataset.friendGame);
+      return;
+    }
+    const tile = e.target.closest('.game-tile[data-game-id], .featured-card[data-game-id]');
+    if (tile) startFromHome(tile.dataset.gameId);
+  });
+  home.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const tile = e.target.closest?.('.game-tile[data-game-id], .featured-card[data-game-id]');
+    if (!tile || e.target !== tile) return;
+    e.preventDefault();
+    startFromHome(tile.dataset.gameId);
+  });
+
+  // You card
+  const openProfile = (e) => {
+    audio.click();
+    openSheet('profile-sheet', e.currentTarget);
+  };
+  $('edit-profile-btn')?.addEventListener('click', openProfile);
+  $('you-avatar-btn')?.addEventListener('click', openProfile);
+  $('player-name')?.addEventListener('input', refreshYouCard);
+  $('player-name')?.addEventListener('change', () => {
+    const v = ($('player-name').value || '').trim();
+    if (v) {
+      state.prefs = savePrefs({ name: v });
+      syncProfileToCloud();
+    }
+    refreshYouCard();
+  });
+  $('player-name')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('profile-done-btn')?.click();
+    }
+  });
+  $('sheet-shuffle-btn')?.addEventListener('click', () => $('shuffle-name-btn')?.click());
+  $('profile-done-btn')?.addEventListener('click', () => {
+    const v = ($('player-name')?.value || '').trim();
+    if (!v) {
+      $('player-name')?.focus();
+      showToast('Pick a nickname first!');
+      return;
+    }
+    state.prefs = savePrefs({ name: v, avatar: state.myAvatar });
+    syncProfileToCloud();
+    refreshYouCard();
+    audio.pop();
+    closeSheet('profile-sheet');
+  });
+
+  $('quick-create-btn')?.addEventListener('click', () => {
+    audio.pop();
+    haptics(10);
+    createRoomWithGame('');
+  });
+  $('join-toggle-btn')?.addEventListener('click', () => {
+    audio.click();
+    const opening = state.homeMode !== 'join';
+    setHomeMode(opening ? 'join' : 'start');
+    if (opening) {
+      requestAnimationFrame(() => {
+        const boxes = getOtpBoxes();
+        (boxes.find((b) => !b.value) || boxes[5])?.focus();
+      });
+    }
+  });
+  wireOtp();
+
+  // Discovery cards need a room: create one, then open the existing lobby flows
+  $('home-wheel-btn')?.addEventListener('click', () => {
+    audio.pop();
+    haptics(10);
+    createRoomWithGame('', () => requestAnimationFrame(() => $('wheel-btn')?.click()));
+  });
+  $('home-playlist-btn')?.addEventListener('click', () => {
+    audio.pop();
+    haptics(10);
+    createRoomWithGame('', () => requestAnimationFrame(() => $('playlist-btn')?.click()));
+  });
+
+  // Refresh "Continue with" whenever Home becomes visible again (e.g. after leaving a room)
+  new MutationObserver(() => {
+    if (!home.classList.contains('hidden')) renderContinueStrip();
+  }).observe(home, { attributes: true, attributeFilter: ['class'] });
+}
+
+function wireHeader() {
+  const topbar = document.querySelector('.topbar');
+  const onScroll = () => topbar?.classList.toggle('is-scrolled', window.scrollY > 4);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  $('menu-btn')?.addEventListener('click', (e) => {
+    audio.click();
+    openSheet('menu-sheet', e.currentTarget);
+  });
+  const viaMenu = (targetId) => () => {
+    closeSheet('menu-sheet', { restoreFocus: false });
+    $(targetId)?.click();
+  };
+  $('menu-history-btn')?.addEventListener('click', viaMenu('history-btn'));
+  $('menu-theme-btn')?.addEventListener('click', viaMenu('theme-btn'));
+  $('menu-install-btn')?.addEventListener('click', viaMenu('pwa-install-btn'));
+  $('menu-account-btn')?.addEventListener('click', viaMenu('auth-user-btn'));
+  $('menu-signin-btn')?.addEventListener('click', () => {
+    closeSheet('menu-sheet', { restoreFocus: false });
+    audio.click();
+    handleGoogleSignIn();
+  });
+  $('menu-sound-btn')?.addEventListener('click', () => $('sound-toggle-btn')?.click());
+
+  // Keep the menu "Install app" row in sync with pwa.js toggling #pwa-install-btn
+  const installBtn = $('pwa-install-btn');
+  if (installBtn) {
+    new MutationObserver(() => {
+      $('menu-install-btn')?.classList.toggle('hidden', installBtn.classList.contains('hidden'));
+    }).observe(installBtn, { attributes: true, attributeFilter: ['class'] });
+  }
+  const menuSheet = $('menu-sheet');
+  if (menuSheet) {
+    new MutationObserver(() => {
+      $('menu-btn')?.setAttribute('aria-expanded', menuSheet.classList.contains('hidden') ? 'false' : 'true');
+    }).observe(menuSheet, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    closeSheet('menu-sheet');
+    closeSheet('profile-sheet');
+  });
+}
+
 
 function renderVoiceUI() {
   const v = state.voice;
@@ -740,7 +1428,7 @@ function buildGameCardHtml(g, { showFav = false, selected = false, isFav = false
   return `
     <div class="game-card${selected ? ' selected' : ''}" data-game-id="${g.id}" role="button" tabindex="0">
       <div class="game-card-top">
-        <div class="game-icon accent-${escapeHtml(g.accent || 'coral')}">${escapeHtml(g.icon || '🎮')}</div>
+        <div class="game-icon game-art-wrap accent-${escapeHtml(g.accent || 'coral')}">${gameArtHtml(g)}</div>
         ${showFav ? `<button type="button" class="fav-btn${isFav ? ' active' : ''}" data-fav="${g.id}" aria-label="Toggle favorite">${isFav ? '★' : '☆'}</button>` : ''}
       </div>
       <div>
@@ -759,17 +1447,56 @@ function buildGameCardHtml(g, { showFav = false, selected = false, isFav = false
 }
 
 function renderPreviewShelf() {
-  $('preview-count').textContent = `${state.games.length} games ready`;
-  const grid = $('preview-games-grid');
-  grid.innerHTML = state.games.map((g) => buildGameCardHtml(g, { cta: 'Play →' })).join('');
-  grid.querySelectorAll('.game-card').forEach((card) => {
-    const startThis = () => {
-      audio.pop();
-      createRoomWithGame(card.dataset.gameId);
-    };
-    card.addEventListener('click', startThis);
-    card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startThis(); } });
-  });
+  const countEl = $('hero-game-count');
+  if (countEl && state.games.length) countEl.textContent = String(state.games.length);
+
+  renderFeatured();
+
+  const firstSlot = $('mood-rows-first');
+  const restSlot = $('mood-rows-rest');
+  if (firstSlot || restSlot) {
+    const favs = new Set(getFavorites());
+    const used = new Set();
+    const groups = MOOD_ROWS.map((row) => {
+      const list = row.ids
+        .map((id) => state.gamesById.get(id))
+        .filter((g) => {
+          if (!g || used.has(g.id)) return false;
+          used.add(g.id);
+          return true;
+        });
+      return { row, list };
+    });
+    const extras = state.games.filter((g) => !used.has(g.id));
+    if (extras.length && groups.length) {
+      groups[groups.length - 1].list.push(...extras);
+    }
+
+    if (firstSlot) {
+      const first = groups[0];
+      firstSlot.innerHTML = first && first.list.length ? buildMoodRowHtml(first.row, first.list, favs) : '';
+    }
+    if (restSlot) {
+      restSlot.innerHTML = groups
+        .slice(1)
+        .filter((g) => g.list.length)
+        .map((g) => buildMoodRowHtml(g.row, g.list, favs))
+        .join('');
+    }
+  }
+
+  // Legacy fallback if #preview-games-grid is ever present
+  const legacyGrid = $('preview-games-grid');
+  if (legacyGrid) {
+    legacyGrid.innerHTML = state.games.map((g) => buildGameCardHtml(g, { cta: 'Play →' })).join('');
+    legacyGrid.querySelectorAll('.game-card').forEach((card) => {
+      const startThis = () => startFromHome(card.dataset.gameId);
+      card.addEventListener('click', startThis);
+      card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startThis(); } });
+    });
+  }
+
+  renderContinueStrip();
 }
 
 function renderFilterPills() {
@@ -1339,18 +2066,8 @@ function renderRoom(lastEvent) {
     $('view-game').classList.add('hidden');
     renderScoreboardInto($('scoreboard-slot'));
 
-    const waiting = !partnerPresent;
-    $('waiting-banner').classList.toggle('hidden', !waiting);
-    $('waiting-code').textContent = r.code;
     const pickedMeta = r.selectedGameId ? state.gamesById.get(r.selectedGameId) : null;
-    if (waiting) {
-      $('waiting-title').textContent = pickedMeta
-        ? `Ready for ${pickedMeta.icon} ${pickedMeta.name}!`
-        : 'Share this code to start playing';
-      $('waiting-subtitle').textContent = pickedMeta
-        ? 'Send the link or code below to your friend. Once they join, tap Play!'
-        : 'Once your friend joins, pick any game below to start.';
-    }
+    renderWaitingCard(r, partnerPresent, pickedMeta);
 
     // Highlight picked game when both players are in lobby
     const pickBanner = $('partner-pick-banner');
@@ -1703,7 +2420,9 @@ function renderHistoryView() {
       <div class="stat-tile"><strong>${stats.ties || 0}</strong><span>Ties</span></div>
     `;
   } else {
-    const players = Object.entries(stats.byPlayer || {}).sort((a, b) => b[1] - a[1]);
+    const players = Object.entries(stats.byPlayer || {})
+      .filter(([name, count]) => name && name !== 'undefined' && name !== 'null' && count > 0)
+      .sort((a, b) => b[1] - a[1]);
     $('history-summary').innerHTML = `
       <div class="stat-tile"><strong>${stats.total || 0}</strong><span>Matches</span></div>
       <div class="stat-tile"><strong>${stats.ties || 0}</strong><span>Ties</span></div>
@@ -1817,10 +2536,15 @@ socket.on('player:joined', (info) => {
     state.room = info.state;
     state.roomCode = info.state.code;
   }
-  audio.score();
-  showToast(`${info.avatar} ${info.name} joined! Pick a game to play.`);
-  celebrateConfetti(45);
+  state.wrJustCelebrated = false;
   renderRoom(null);
+  // The waiting card runs the "friend joined" moment (pop + confetti + haptics + toast);
+  // only fall back to the plain celebration if it wasn't on screen.
+  if (!state.wrJustCelebrated && !state.wrCelebrating) {
+    audio.score();
+    showToast(`${info.avatar} ${info.name} joined! Pick a game to play.`);
+    celebrateConfetti(45);
+  }
 });
 
 socket.on('player:reconnected', (info) => {
@@ -1973,27 +2697,28 @@ function wireUI() {
     const autoName = generateRandomNickname();
     state.prefs = savePrefs({ name: autoName });
   }
-  $('player-name').value = state.prefs.name;
+  if ($('player-name')) $('player-name').value = state.prefs.name;
   $('history-btn')?.classList.toggle('hidden', !HISTORY_ENABLED);
+
+  wireHome();
+  wireHeader();
+  renderMenuSheet();
+  syncSoundUI();
 
   $('shuffle-name-btn')?.addEventListener('click', () => {
     audio.pop();
     const current = ($('player-name')?.value || '').trim();
     let nextName = generateRandomNickname();
     if (nextName === current) nextName = generateRandomNickname();
-    $('player-name').value = nextName;
+    if ($('player-name')) $('player-name').value = nextName;
     state.prefs = savePrefs({ name: nextName });
     if ($('account-nickname-input')) $('account-nickname-input').value = nextName;
     if ($('account-modal-name')) $('account-modal-name').textContent = nextName;
+    refreshYouCard();
     syncProfileToCloud();
   });
 
-  $('tab-start').addEventListener('click', () => { audio.click(); setHomeMode('start'); });
-  $('tab-join').addEventListener('click', () => { audio.click(); setHomeMode('join'); $('join-code').focus(); });
-
-  $('quick-create-btn').addEventListener('click', () => { audio.pop(); createRoomWithGame(''); });
-
-  $('join-code').addEventListener('input', () => {
+  $('join-code')?.addEventListener('input', () => {
     const val = $('join-code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     $('join-code').value = val;
     if (val.length === 6) lookupRoomPreview(val, $('join-room-hint'));
@@ -2027,19 +2752,55 @@ function wireUI() {
     }
   });
 
-  const copyInvite = async () => {
+  const copyText = async (text) => {
     try {
-      await navigator.clipboard.writeText(inviteUrl());
-      showToast('Invite link copied!');
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch (_) {
+      return false;
+    }
+  };
+  const flashCopied = (el, labelEl, doneText) => {
+    if (!el) return;
+    const original = labelEl ? labelEl.textContent : null;
+    el.classList.add('is-copied');
+    if (labelEl) labelEl.textContent = doneText;
+    clearTimeout(el._copiedTimer);
+    el._copiedTimer = setTimeout(() => {
+      el.classList.remove('is-copied');
+      if (labelEl && original !== null) labelEl.textContent = original;
+    }, 1600);
+  };
+  const copyInvite = async () => {
+    if (await copyText(inviteUrl())) {
+      showToast('Invite link copied!');
+      haptics(10);
+      const btn = $('copy-invite-btn');
+      if (btn && !btn.classList.contains('is-copied')) flashCopied(btn, btn.querySelector('.wr-copy-label'), 'Copied ✓');
+    } else {
       showToast(`Code: ${state.roomCode}`);
     }
   };
   $('header-room-pill').addEventListener('click', copyInvite);
   $('copy-invite-btn').addEventListener('click', copyInvite);
+  $('waiting-code').addEventListener('click', async () => {
+    if (await copyText(state.roomCode || '')) {
+      showToast(`Code ${state.roomCode} copied!`);
+      haptics(10);
+      flashCopied($('waiting-code'), null, '');
+    } else {
+      showToast(`Code: ${state.roomCode}`);
+    }
+  });
+  $('wa-invite-btn').addEventListener('click', () => {
+    // Refresh href right before navigation in case the picked game just changed.
+    $('wa-invite-btn').href = `https://wa.me/?text=${encodeURIComponent(inviteMessage())}`;
+    haptics(10);
+  });
   $('share-invite-btn').addEventListener('click', () => {
     if (navigator.share) {
-      navigator.share({ title: 'Iddaram — Play with me!', text: `Join my game room ${state.roomCode}`, url: inviteUrl() }).catch(() => {});
+      const text = inviteMessage().split('\n').slice(0, 2).join('\n');
+      navigator.share({ title: 'Iddaram — Play with me!', text, url: inviteUrl() }).catch(() => {});
     } else {
       copyInvite();
     }
@@ -2370,7 +3131,7 @@ function wireUI() {
       if (!file) return;
       try {
         const count = importHistoryJSON(await file.text());
-        showToast(`Imported ${count} matches!`);
+        showToast(count > 0 ? `Imported ${count} match${count === 1 ? '' : 'es'}!` : "You're all synced");
         openHistoryModal();
       } catch (_) {
         showToast('Invalid JSON backup file.');
@@ -2401,7 +3162,8 @@ async function boot() {
   const urlRoom = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if (urlRoom) {
     setHomeMode('join');
-    $('join-code').value = urlRoom;
+    if ($('join-code')) $('join-code').value = urlRoom;
+    syncOtpFromHidden();
     const savedToken = loadSession(urlRoom);
     if (savedToken) {
       socket.emit('room:join', { code: urlRoom, token: savedToken, uid: state.user?.uid || null }, (res) => {
@@ -2413,21 +3175,13 @@ async function boot() {
         } else {
           clearSession(urlRoom);
           lookupRoomPreview(urlRoom, $('join-room-hint')).then((info) => {
-            if (info?.exists) {
-              const g = info.selectedGameId ? state.gamesById.get(info.selectedGameId) : null;
-              $('invite-preview').innerHTML = `${escapeHtml(info.hostAvatar || '💌')} <strong>${escapeHtml(info.hostName || 'Your friend')}</strong> invited you to play${g ? ` <strong>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</strong>` : ''}!`;
-              $('invite-preview').classList.remove('hidden');
-            }
+            if (info?.exists) renderInvitePreview(info);
           });
         }
       });
     } else {
       const info = await lookupRoomPreview(urlRoom, $('join-room-hint'));
-      if (info?.exists) {
-        const g = info.selectedGameId ? state.gamesById.get(info.selectedGameId) : null;
-        $('invite-preview').innerHTML = `${escapeHtml(info.hostAvatar || '💌')} <strong>${escapeHtml(info.hostName || 'Your friend')}</strong> invited you to play${g ? ` <strong>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</strong>` : ''}!`;
-        $('invite-preview').classList.remove('hidden');
-      }
+      if (info?.exists) renderInvitePreview(info);
     }
   }
 }

@@ -1,15 +1,28 @@
 /* Iddaram Service Worker — Network-First Shell Cache (Safe for Socket.IO & Render Deploys) */
 
 const APP_VERSION = '__IDDARAM_VERSION__';
-const CACHE_NAME = `iddaram-shell-${APP_VERSION}`;
+// Bump SHELL_REV whenever the precache list changes (home/lobby redesign in rev 3).
+const SHELL_REV = '3';
+const CACHE_NAME = `iddaram-shell-${APP_VERSION}-r${SHELL_REV}`;
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
+  '/css/fonts.css',
   '/css/tokens.css',
   '/css/hub.css',
+  '/css/home.css',
+  '/css/lobby.css',
   '/js/app.js',
+  '/js/gameArt.js',
+  '/js/qr-bundle.js',
   '/js/pwa.js',
+  '/fonts/plus-jakarta-sans-latin-wght-normal.woff2',
+  '/fonts/fraunces-latin-600-normal.woff2',
+  '/fonts/fraunces-latin-700-normal.woff2',
+  '/fonts/fraunces-latin-600-italic.woff2',
+  '/fonts/fraunces-latin-700-italic.woff2',
+  '/fonts/noto-sans-telugu-telugu-wght-normal.woff2',
   '/icons/icon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

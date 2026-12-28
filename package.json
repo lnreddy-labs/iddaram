@@ -4,9 +4,11 @@
   "description": "Iddaram — A cozy, real-time two-player couple games hub.",
   "main": "server.js",
   "scripts": {
-    "build": "esbuild src/firebaseClient.js --bundle --format=esm --minify --outfile=public/js/firebase-bundle.js",
+    "build": "npm run build:firebase && npm run build:qr",
     "start": "node server.js",
-    "test": "node --test test/*.test.js test/games/*.test.js"
+    "test": "node --test test/*.test.js test/games/*.test.js",
+    "build:firebase": "esbuild src/firebaseClient.js --bundle --format=esm --minify --outfile=public/js/firebase-bundle.js",
+    "build:qr": "esbuild src/qrClient.js --bundle --format=esm --minify --outfile=public/js/qr-bundle.js"
   },
   "engines": {
     "node": ">=22.0.0"
@@ -17,6 +19,7 @@
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "qrcode-generator": "^2.0.4"
   }
 }
