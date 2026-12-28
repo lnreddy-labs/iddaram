@@ -17,6 +17,17 @@ function attachSocketHandlers(io, rooms, store) {
     }
   }
 
+  function resolvePlayerByToken(code, token) {
+    if (!code || !token) return null;
+    const room = rooms.getRoom(code);
+    if (!room) return null;
+    return room.players.find((p) => p.token === token) || null;
+  }
+
+  function isSignedIn(player) {
+    return Boolean(player && player.uid);
+  }
+
   function emitRoomState(room, extraEvent, extraPayload) {
     for (const player of room.players) {
       if (!player.socketId) continue;
@@ -210,6 +221,10 @@ function attachSocketHandlers(io, rooms, store) {
     });
 
     socket.on('playlist:start', (payload = {}, cb) => {
+      const player = resolvePlayerByToken(payload.code, payload.token);
+      if (player && !isSignedIn(player)) {
+        return cb?.({ ok: false, error: 'Sign in with Google to host a Game Night.', code: 'AUTH_REQUIRED' });
+      }
       const res = rooms.startPlaylist(payload.code, payload.token, payload.gameIds, payload.stake);
       if (res.error) return cb?.({ ok: false, error: res.error });
       emitRoomState(res.room, 'game:started', {
@@ -274,6 +289,10 @@ function attachSocketHandlers(io, rooms, store) {
     });
 
     socket.on('hub:chat', (payload = {}, cb) => {
+      const player = resolvePlayerByToken(payload.code, payload.token);
+      if (player && !isSignedIn(player)) {
+        return cb?.({ ok: false, error: 'Sign in with Google to send messages.', code: 'AUTH_REQUIRED' });
+      }
       const res = rooms.addChatMessage(payload.code, payload.token, payload.text);
       if (res.error) return cb?.({ ok: false, error: res.error });
       io.to(res.room.code).emit('hub:chat', { message: res.message });
@@ -281,24 +300,40 @@ function attachSocketHandlers(io, rooms, store) {
     });
 
     // WebRTC peer-to-peer live voice chat signaling + cross-network PCM relay (room-scoped)
-    const relayVoice = (eventName, payload = {}, { volatile = false } = {}) => {
+    const resolveVoiceRef = (payload = {}, { bindSocket = true } = {}) => {
       let ref = rooms.findBySocket(socket.id);
       // Fallback auth by { code, token } in case mobile socket reconnected during mic prompt
       if (!ref && payload.code && payload.token) {
         const room = rooms.getRoom(payload.code);
         const player = room?.players?.find((p) => p.token === payload.token);
         if (room && player) {
-          if (player.socketId && player.socketId !== socket.id) {
-            rooms.socketToRoom.delete(player.socketId);
+          if (bindSocket) {
+            if (player.socketId && player.socketId !== socket.id) {
+              rooms.socketToRoom.delete(player.socketId);
+            }
+            player.socketId = socket.id;
+            player.connected = true;
+            rooms.socketToRoom.set(socket.id, { code: room.code, seat: player.seat });
+            clearVoiceDisconnectTimer(room.code, player.seat);
+            socket.join(room.code);
           }
-          player.socketId = socket.id;
-          player.connected = true;
-          rooms.socketToRoom.set(socket.id, { code: room.code, seat: player.seat });
-          clearVoiceDisconnectTimer(room.code, player.seat);
-          socket.join(room.code);
           ref = { room, player };
         }
       }
+      return ref;
+    };
+
+    const requireVoiceAuth = (payload, cb) => {
+      const ref = resolveVoiceRef(payload, { bindSocket: false });
+      if (!ref || !isSignedIn(ref.player)) {
+        cb?.({ ok: false, error: 'Sign in with Google to use live voice.', code: 'AUTH_REQUIRED' });
+        return false;
+      }
+      return true;
+    };
+
+    const relayVoice = (eventName, payload = {}, { volatile = false } = {}) => {
+      const ref = resolveVoiceRef(payload, { bindSocket: true });
       if (!ref) return false;
       const partner = ref.room.players.find((p) => p.seat !== ref.player.seat && p.socketId);
       if (!partner) return false;
@@ -316,10 +351,12 @@ function attachSocketHandlers(io, rooms, store) {
     };
 
     socket.on('voice:invite', (payload = {}, cb) => {
+      if (!requireVoiceAuth(payload, cb)) return;
       const ok = relayVoice('voice:invite', payload);
       cb?.({ ok });
     });
     socket.on('voice:accept', (payload = {}, cb) => {
+      if (!requireVoiceAuth(payload, cb)) return;
       const ok = relayVoice('voice:accept', payload);
       cb?.({ ok });
     });
@@ -327,15 +364,18 @@ function attachSocketHandlers(io, rooms, store) {
       const ok = relayVoice('voice:decline', payload);
       cb?.({ ok });
     });
-    socket.on('voice:offer', (payload = {}) => {
+    socket.on('voice:offer', (payload = {}, cb) => {
+      if (!requireVoiceAuth(payload, cb)) return;
       if (!payload || !payload.sdp) return;
       relayVoice('voice:offer', payload);
     });
-    socket.on('voice:answer', (payload = {}) => {
+    socket.on('voice:answer', (payload = {}, cb) => {
+      if (!requireVoiceAuth(payload, cb)) return;
       if (!payload || !payload.sdp) return;
       relayVoice('voice:answer', payload);
     });
-    socket.on('voice:ice', (payload = {}) => {
+    socket.on('voice:ice', (payload = {}, cb) => {
+      if (!requireVoiceAuth(payload, cb)) return;
       if (!payload || !payload.candidate) return;
       relayVoice('voice:ice', payload);
     });
@@ -346,14 +386,16 @@ function attachSocketHandlers(io, rooms, store) {
       relayVoice('voice:leave', payload);
     });
     // Universal cross-network live audio relay fallback (binary Int16 PCM chunks, room-scoped)
-    socket.on('voice:relayStart', (payload = {}) => {
+    socket.on('voice:relayStart', (payload = {}, cb) => {
+      if (!requireVoiceAuth(payload, cb)) return;
       relayVoice('voice:relayStart', {
         code: payload.code,
         token: payload.token,
         sampleRate: Number(payload.sampleRate) || 16000,
       });
     });
-    socket.on('voice:pcm', (payload = {}) => {
+    socket.on('voice:pcm', (payload = {}, cb) => {
+      if (!requireVoiceAuth(payload, cb)) return;
       if (!payload || !payload.pcm) return;
       const byteLen = payload.pcm.byteLength ?? payload.pcm.length ?? 0;
       if (byteLen < 2 || byteLen > MAX_VOICE_PCM_BYTES) return;

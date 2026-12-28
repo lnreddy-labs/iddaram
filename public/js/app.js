@@ -37,6 +37,7 @@ const state = {
   avatars: ['🦊', '🐻', '🐼', '🐰', '🐱', '🐶', '🐨', '🦋', '🌸', '🍓', '☕', '🌙', '⭐', '🔥', '🎮', '💖'],
   prefs: loadPrefs(),
   user: null,
+  pendingGatedAction: null,
   profileSyncTimer: null,
   homeMode: 'start', // 'start' | 'join'
   myAvatar: '🦊',
@@ -147,12 +148,160 @@ function showToast(msg, onClick = null) {
 }
 
 function closeAllModals() {
-  ['modal-game-setup', 'modal-theme', 'modal-wheel', 'modal-playlist', 'modal-history', 'modal-leave', 'modal-account'].forEach((id) => {
+  ['modal-game-setup', 'modal-theme', 'modal-wheel', 'modal-playlist', 'modal-history', 'modal-leave', 'modal-account', 'signin-gate-sheet'].forEach((id) => {
     $(id)?.classList.add('hidden');
   });
+  state.pendingGatedAction = null;
   state.setupMode = 'lobby';
   $('emoji-popover')?.classList.add('hidden');
   state.emojiPopoverOpen = false;
+}
+
+const FREE_PALETTE = 'coral-teal';
+const GOOGLE_G_SVG = `<svg class="google-g-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.11z"/><path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/></svg>`;
+
+const SIGNIN_GATE_COPY = {
+  voice: {
+    icon: '🎙️',
+    title: 'Unlock live voice chat',
+    desc: 'Sign in with Google to talk live with your friend while you play. Quick reactions stay free for everyone.',
+  },
+  chat: {
+    icon: '💬',
+    title: 'Sign in to chat',
+    desc: 'Sign in with Google to send cozy text messages to your friend. Emoji reactions are always free.',
+  },
+  history: {
+    icon: '📊',
+    title: 'See your full match history',
+    desc: 'Sign in with Google to unlock every past match, per-friend scoreboards, and automatic Cloud SQL sync.',
+  },
+  favorites: {
+    icon: '⭐',
+    title: 'Save your favorite games',
+    desc: 'Sign in with Google to star games you love and keep your favorites synced across every device.',
+  },
+  palette: {
+    icon: '🎨',
+    title: 'Unlock extra color themes',
+    desc: 'Coral & Teal plus Warm Light / Cozy Night are free. Sign in with Google to unlock Rose & Gold, Lavender & Sage, and Sunset & Ocean.',
+  },
+  playlist: {
+    icon: '🏆',
+    title: 'Host a Game Night',
+    desc: 'Sign in with Google to create custom Best of 3, 5, or 7 playlists with playful stakes. Joining a friend’s Game Night is always free!',
+  },
+  export: {
+    icon: '📦',
+    title: 'Export & import your history',
+    desc: 'Sign in with Google to back up or restore your match history as JSON anytime.',
+  },
+};
+
+function isSignedIn() {
+  return Boolean(state.user);
+}
+
+function applyLockBadge(el, locked) {
+  if (!el) return;
+  el.classList.toggle('is-locked', locked);
+  let badge = el.querySelector(':scope > .lock-badge');
+  if (locked) {
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'lock-badge';
+      badge.setAttribute('aria-hidden', 'true');
+      badge.textContent = '🔒';
+      el.appendChild(badge);
+    }
+  } else if (badge) {
+    badge.remove();
+  }
+}
+
+function openSignInGate(featureKey) {
+  const copy = SIGNIN_GATE_COPY[featureKey] || SIGNIN_GATE_COPY.favorites;
+  const iconEl = $('gate-icon');
+  const titleEl = $('gate-title');
+  const descEl = $('gate-desc');
+  if (iconEl) iconEl.textContent = copy.icon;
+  if (titleEl) titleEl.textContent = copy.title;
+  if (descEl) descEl.textContent = copy.desc;
+  const sheet = $('signin-gate-sheet');
+  if (sheet) {
+    sheet.dataset.feature = featureKey || '';
+    sheet.classList.remove('hidden');
+  }
+  audio.click();
+}
+
+function closeSignInGate({ clearPending = true } = {}) {
+  $('signin-gate-sheet')?.classList.add('hidden');
+  if (clearPending) state.pendingGatedAction = null;
+}
+
+function requireSignIn(featureKey, onAuthed) {
+  if (isSignedIn()) {
+    if (typeof onAuthed === 'function') onAuthed();
+    return true;
+  }
+  state.pendingGatedAction = typeof onAuthed === 'function' ? onAuthed : null;
+  openSignInGate(featureKey);
+  return false;
+}
+
+function applyPalette(palette) {
+  if (!palette) return;
+  document.documentElement.dataset.palette = palette;
+  state.prefs = savePrefs({ palette });
+  syncThemeMeta();
+  syncProfileToCloud();
+  document.querySelectorAll('[data-set-palette]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.setPalette === palette);
+  });
+}
+
+function syncSignInLocks() {
+  const locked = !isSignedIn();
+
+  // Palette swatches (coral-teal stays free)
+  document.querySelectorAll('[data-set-palette]').forEach((btn) => {
+    const pal = btn.dataset.setPalette;
+    applyLockBadge(btn, locked && pal !== FREE_PALETTE);
+  });
+
+  // Game Night host buttons
+  applyLockBadge($('home-playlist-btn'), locked);
+  applyLockBadge($('playlist-btn'), locked);
+
+  // History export / import buttons
+  applyLockBadge($('export-history-btn'), locked);
+  applyLockBadge($('import-history-label'), locked);
+
+  // Voice button lock badge (only when idle or ringing)
+  const voiceBtn = $('voice-start-btn');
+  if (voiceBtn) {
+    const voiceLockable = locked && (state.voice.status === 'idle' || state.voice.status === 'ringing');
+    applyLockBadge(voiceBtn, voiceLockable);
+  }
+
+  // Voice invite accept button copy/class
+  const voiceAcceptBtn = $('voice-accept-btn');
+  if (voiceAcceptBtn) {
+    voiceAcceptBtn.classList.toggle('voice-invite-signin', locked);
+    voiceAcceptBtn.textContent = locked ? 'Sign in to join voice' : 'Join';
+  }
+
+  // Chat composer vs guest gate card
+  const chatForm = $('chat-form');
+  const chatGate = $('chat-signin-gate');
+  if (chatForm) chatForm.classList.toggle('hidden', locked);
+  if (chatGate) chatGate.classList.toggle('hidden', !locked);
+
+  // Subtle locked marker on favorite stars (no badge clutter on tiny stars)
+  document.querySelectorAll('#view-home [data-fav], #lobby-games-grid [data-fav]').forEach((btn) => {
+    btn.classList.toggle('is-locked', locked);
+  });
 }
 
 function getCurrentGameMeta(r = state.room) {
@@ -189,10 +338,13 @@ function openChatDrawer() {
   $('chat-drawer')?.classList.remove('hidden');
   $('emoji-popover')?.classList.add('hidden');
   state.emojiPopoverOpen = false;
+  syncSignInLocks();
   updateUnreadBadge();
   const list = $('chat-list');
   if (list) list.scrollTop = list.scrollHeight;
-  setTimeout(() => $('chat-input')?.focus(), 60);
+  if (isSignedIn()) {
+    setTimeout(() => $('chat-input')?.focus(), 60);
+  }
 }
 
 function startChatTitleFlash(senderName) {
@@ -1067,8 +1219,11 @@ function wireHome() {
     if (fav) {
       e.stopPropagation();
       haptics(8);
-      toggleFavorite(fav.dataset.fav);
-      syncFavButtons(fav.dataset.fav);
+      const gid = fav.dataset.fav;
+      requireSignIn('favorites', () => {
+        toggleFavorite(gid);
+        syncFavButtons(gid);
+      });
       return;
     }
     const seeAll = e.target.closest('[data-see-all]');
@@ -1160,7 +1315,9 @@ function wireHome() {
   $('home-playlist-btn')?.addEventListener('click', () => {
     audio.pop();
     haptics(10);
-    createRoomWithGame('', () => requestAnimationFrame(() => $('playlist-btn')?.click()));
+    requireSignIn('playlist', () => {
+      createRoomWithGame('', () => requestAnimationFrame(() => $('playlist-btn')?.click()));
+    });
   });
 
   // Refresh "Continue with" whenever Home becomes visible again (e.g. after leaving a room)
@@ -1276,6 +1433,15 @@ function renderVoiceUI() {
     muteBtn.textContent = v.muted ? '🔇' : '🎤';
     hangupBtn.classList.remove('hidden');
     inviteBar.classList.add('hidden');
+  }
+
+  // Keep lock badge & guest voice-invite CTA accurate after className reset above
+  const voiceLocked = !isSignedIn();
+  applyLockBadge(startBtn, voiceLocked && (v.status === 'idle' || v.status === 'ringing'));
+  const acceptBtn = $('voice-accept-btn');
+  if (acceptBtn) {
+    acceptBtn.classList.toggle('voice-invite-signin', voiceLocked);
+    acceptBtn.textContent = voiceLocked ? 'Sign in to join voice' : 'Join';
   }
 
   // Update speaking rings & muted badges in-place (avoids thrashing scoreboard DOM every second)
@@ -1548,9 +1714,11 @@ function renderGamesGrid() {
   grid.querySelectorAll('.fav-btn').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      toggleFavorite(btn.dataset.fav);
+      const gid = btn.dataset.fav;
+      requireSignIn('favorites', () => toggleFavorite(gid));
     });
   });
+  syncSignInLocks();
 }
 
 function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
@@ -2052,6 +2220,7 @@ function renderRoom(lastEvent) {
   $('header-room-code').textContent = r.code;
   updateUrl();
   renderChat();
+  syncSignInLocks();
 
   syncTimerSettingsUI();
 
@@ -2235,6 +2404,7 @@ function renderAuthUI() {
     userBtn?.classList.add('hidden');
     homeBanner?.classList.toggle('hidden', Boolean(state.prefs.signinBannerDismissed));
     victoryNudge?.classList.toggle('hidden', !state.lastFinishedMatch);
+    syncSignInLocks();
     return;
   }
 
@@ -2256,6 +2426,7 @@ function renderAuthUI() {
       fallbackEl.classList.remove('hidden');
     }
   }
+  syncSignInLocks();
 }
 
 function showAuthFallbackModal(standaloneUrl, message) {
@@ -2372,23 +2543,48 @@ function initCloudAuth() {
     if (!$('modal-history')?.classList.contains('hidden')) {
       openHistoryModal();
     }
+
+    closeSignInGate({ clearPending: false });
+    if (typeof state.pendingGatedAction === 'function') {
+      const action = state.pendingGatedAction;
+      state.pendingGatedAction = null;
+      try {
+        action();
+      } catch (err) {
+        console.error('Failed to resume gated action after sign-in:', err);
+      }
+    }
   });
 }
 
+function renderHistoryRowHtml(m) {
+  const g = state.gamesById.get(m.gameId);
+  const winner = m.isTie ? 'Tie' : m.winnerSeat === 0 ? m.p0Name : m.winnerSeat === 1 ? m.p1Name : '—';
+  return `
+    <div class="history-row">
+      <span><strong>${escapeHtml(g?.icon || '🎮')} ${escapeHtml(g?.name || m.gameId)}</strong></span>
+      <span style="color:var(--ink-muted);">${escapeHtml(m.p0Name)} vs ${escapeHtml(m.p1Name)}</span>
+      <span class="tag">${escapeHtml(winner)}</span>
+    </div>
+  `;
+}
+
 function renderHistoryView() {
+  const signedIn = isSignedIn();
   const allMatches = Array.isArray(state.historyMatches) ? state.historyMatches : [];
   const opponents = extractOpponents(allMatches);
   if (
-    state.selectedOpponentKey !== 'all' &&
-    !opponents.some((o) => o.key === state.selectedOpponentKey)
+    !signedIn ||
+    (state.selectedOpponentKey !== 'all' &&
+      !opponents.some((o) => o.key === state.selectedOpponentKey))
   ) {
     state.selectedOpponentKey = 'all';
   }
 
   const strip = $('history-opponents');
   if (strip) {
-    if (opponents.length > 0) {
-      strip.classList.remove('hidden');
+    if (opponents.length > 0 && signedIn) {
+      strip.classList.remove('hidden', 'history-opponents-locked');
       const allActive = state.selectedOpponentKey === 'all';
       strip.innerHTML = [
         `<button type="button" class="opponent-chip${allActive ? ' active' : ''}" data-opp="all" role="tab" aria-selected="${allActive ? 'true' : 'false'}">All Friends <span class="opponent-chip-count">${allMatches.length}</span></button>`,
@@ -2404,16 +2600,29 @@ function renderHistoryView() {
           renderHistoryView();
         });
       });
+    } else if (opponents.length > 0 && !signedIn) {
+      strip.classList.remove('hidden');
+      strip.classList.add('history-opponents-locked');
+      strip.innerHTML = `
+        <button type="button" class="opponent-chip" data-locked-filter="1" aria-label="Sign in to filter by friend">
+          <span aria-hidden="true">🔒</span>
+          <span>Filter by friend (${opponents.length}) — Sign in to unlock</span>
+        </button>
+      `;
+      strip.querySelector('[data-locked-filter]')?.addEventListener('click', () => {
+        requireSignIn('history', () => openHistoryModal());
+      });
     } else {
       strip.innerHTML = '';
       strip.classList.add('hidden');
+      strip.classList.remove('history-opponents-locked');
     }
   }
 
   const filtered = filterMatchesByOpponent(allMatches, state.selectedOpponentKey);
   const stats = summarizeLocal(filtered);
 
-  if (state.selectedOpponentKey !== 'all') {
+  if (signedIn && state.selectedOpponentKey !== 'all') {
     $('history-summary').innerHTML = `
       <div class="stat-tile"><strong>${stats.myWins || 0}</strong><span>Your Wins</span></div>
       <div class="stat-tile"><strong>${stats.theirWins || 0}</strong><span>Their Wins</span></div>
@@ -2430,22 +2639,41 @@ function renderHistoryView() {
     `;
   }
 
+  const listEl = $('history-list');
   const recent = stats.recent || [];
-  $('history-list').innerHTML = recent.length
-    ? recent
-        .map((m) => {
-          const g = state.gamesById.get(m.gameId);
-          const winner = m.isTie ? 'Tie' : m.winnerSeat === 0 ? m.p0Name : m.winnerSeat === 1 ? m.p1Name : '—';
-          return `
-            <div class="history-row">
-              <span><strong>${escapeHtml(g?.icon || '🎮')} ${escapeHtml(g?.name || m.gameId)}</strong></span>
-              <span style="color:var(--ink-muted);">${escapeHtml(m.p0Name)} vs ${escapeHtml(m.p1Name)}</span>
-              <span class="tag">${escapeHtml(winner)}</span>
-            </div>
-          `;
-        })
-        .join('')
-    : `<div style="text-align:center;color:var(--ink-soft);padding:18px;">No finished games yet. Play your first match!</div>`;
+  if (!recent.length) {
+    listEl.innerHTML = `<div style="text-align:center;color:var(--ink-soft);padding:18px;">No finished games yet. Play your first match!</div>`;
+    syncSignInLocks();
+    return;
+  }
+
+  if (!signedIn && recent.length > 3) {
+    const visible = recent.slice(0, 3);
+    const lockedOlder = recent.slice(3);
+    listEl.innerHTML = `
+      ${visible.map(renderHistoryRowHtml).join('')}
+      <div class="history-locked-preview">
+        <div class="history-blur-wrap" aria-hidden="true">
+          ${lockedOlder.slice(0, 4).map(renderHistoryRowHtml).join('')}
+        </div>
+        <div class="history-lock-overlay">
+          <strong class="history-lock-overlay-title">🔒 ${lockedOlder.length} more match${lockedOlder.length === 1 ? '' : 'es'} saved</strong>
+          <span class="history-lock-overlay-desc">Sign in to view full history &amp; per-friend stats</span>
+          <button type="button" class="btn btn-primary btn-sm" id="history-overlay-signin-btn">
+            ${GOOGLE_G_SVG}
+            <span>Continue with Google</span>
+          </button>
+        </div>
+      </div>
+    `;
+    $('history-overlay-signin-btn')?.addEventListener('click', () => {
+      audio.click();
+      handleGoogleSignIn();
+    });
+  } else {
+    listEl.innerHTML = recent.map(renderHistoryRowHtml).join('');
+  }
+  syncSignInLocks();
 }
 
 // History modal (Cloud SQL when signed in, local device fallback when signed out)
@@ -2453,6 +2681,7 @@ async function openHistoryModal() {
   if (!HISTORY_ENABLED) return;
   state.selectedOpponentKey = 'all';
   $('modal-history').classList.remove('hidden');
+  syncSignInLocks();
   const authCta = $('history-auth-cta');
   const localMatches = loadLocalHistory();
   let matches = localMatches;
@@ -2867,15 +3096,17 @@ function wireUI() {
   // Live Voice Chat buttons (avoid playing synth tone right before getUserMedia on iOS)
   $('voice-start-btn').addEventListener('click', () => {
     if (state.voice.status === 'idle') {
-      voiceChat.startCall();
+      requireSignIn('voice', () => voiceChat.startCall());
     } else if (state.voice.status === 'ringing') {
-      voiceChat.acceptCall();
+      requireSignIn('voice', () => voiceChat.acceptCall());
     } else if (state.voice.status === 'connected') {
       audio.click();
       voiceChat.toggleMute();
     }
   });
-  $('voice-accept-btn').addEventListener('click', () => { voiceChat.acceptCall(); });
+  $('voice-accept-btn').addEventListener('click', () => {
+    requireSignIn('voice', () => voiceChat.acceptCall());
+  });
   $('voice-decline-btn').addEventListener('click', () => { audio.click(); voiceChat.declineCall(); });
   $('voice-mute-btn').addEventListener('click', () => { audio.click(); voiceChat.toggleMute(); });
   $('voice-hangup-btn').addEventListener('click', () => { audio.click(); voiceChat.hangup(true); });
@@ -2883,9 +3114,25 @@ function wireUI() {
     state.chatOpen = false;
     $('chat-drawer').classList.add('hidden');
   });
+  $('chat-signin-btn')?.addEventListener('click', () => {
+    audio.click();
+    handleGoogleSignIn();
+  });
+  const sendChatMessage = (text, clearInput = null) => {
+    requireSignIn('chat', () => {
+      if (clearInput) clearInput();
+      socket.emit('hub:chat', { code: state.roomCode, token: state.token, text }, (res) => {
+        if (res?.code === 'AUTH_REQUIRED') {
+          requireSignIn('chat', () => sendChatMessage(text));
+        } else if (res && res.ok === false && res.error) {
+          showToast(res.error);
+        }
+      });
+    });
+  };
   document.querySelectorAll('.chat-quick button').forEach((btn) => {
     btn.addEventListener('click', () => {
-      socket.emit('hub:chat', { code: state.roomCode, token: state.token, text: btn.dataset.nudge });
+      sendChatMessage(btn.dataset.nudge);
     });
   });
   $('chat-form').addEventListener('submit', (e) => {
@@ -2893,14 +3140,24 @@ function wireUI() {
     const input = $('chat-input');
     const text = input.value.trim();
     if (!text) return;
-    input.value = '';
-    socket.emit('hub:chat', { code: state.roomCode, token: state.token, text });
+    sendChatMessage(text, () => { input.value = ''; });
+  });
+
+  // Reusable Sign-In Gate sheet buttons
+  $('gate-signin-btn')?.addEventListener('click', () => {
+    audio.click();
+    handleGoogleSignIn();
+  });
+  $('gate-dismiss-btn')?.addEventListener('click', () => {
+    audio.click();
+    closeSignInGate({ clearPending: true });
   });
 
   // Modals close (click ✕, backdrop, or Escape key)
   document.querySelectorAll('[data-close]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (btn.dataset.close === 'modal-game-setup') state.setupMode = 'lobby';
+      if (btn.dataset.close === 'signin-gate-sheet') state.pendingGatedAction = null;
       $(btn.dataset.close).classList.add('hidden');
     });
   });
@@ -2908,6 +3165,7 @@ function wireUI() {
     bg.addEventListener('click', (e) => {
       if (e.target === bg) {
         if (bg.id === 'modal-game-setup') state.setupMode = 'lobby';
+        if (bg.id === 'signin-gate-sheet') state.pendingGatedAction = null;
         bg.classList.add('hidden');
       }
     });
@@ -2927,6 +3185,7 @@ function wireUI() {
     const pal = document.documentElement.dataset.palette || 'coral-teal';
     document.querySelectorAll('[data-set-mode]').forEach((b) => b.classList.toggle('active', b.dataset.setMode === mode));
     document.querySelectorAll('[data-set-palette]').forEach((b) => b.classList.toggle('active', b.dataset.setPalette === pal));
+    syncSignInLocks();
     syncTimerSettingsUI();
     $('modal-theme').classList.remove('hidden');
   });
@@ -2945,11 +3204,11 @@ function wireUI() {
     btn.addEventListener('click', () => {
       audio.click();
       const palette = btn.dataset.setPalette;
-      document.documentElement.dataset.palette = palette;
-      state.prefs = savePrefs({ palette });
-      syncThemeMeta();
-      syncProfileToCloud();
-      document.querySelectorAll('[data-set-palette]').forEach((b) => b.classList.toggle('active', b === btn));
+      if (palette === FREE_PALETTE) {
+        applyPalette(palette);
+      } else {
+        requireSignIn('palette', () => applyPalette(palette));
+      }
     });
   });
   document.querySelectorAll('#timer-options .seg-btn').forEach((btn) => {
@@ -3012,7 +3271,7 @@ function wireUI() {
     });
   });
 
-  $('playlist-btn').addEventListener('click', () => {
+  const openPlaylistModal = () => {
     if (!state.playlistPicked.length) state.playlistPicked = state.games.slice(0, 3).map((g) => g.id);
     const render = () => {
       $('playlist-options').innerHTML = state.games
@@ -3038,13 +3297,22 @@ function wireUI() {
     render();
     syncStakeChips();
     $('modal-playlist').classList.remove('hidden');
+  };
+  $('playlist-btn').addEventListener('click', () => {
+    requireSignIn('playlist', openPlaylistModal);
   });
   $('playlist-start-btn').addEventListener('click', () => {
     if (state.playlistPicked.length < 2) return showToast('Pick at least 2 games!');
     const stake = $('playlist-stake')?.value?.trim() || '';
-    socket.emit('playlist:start', { code: state.roomCode, token: state.token, gameIds: state.playlistPicked, stake }, (res) => {
-      if (!res?.ok) return showToast(res?.error || 'Could not start playlist');
-      $('modal-playlist').classList.add('hidden');
+    requireSignIn('playlist', () => {
+      socket.emit('playlist:start', { code: state.roomCode, token: state.token, gameIds: state.playlistPicked, stake }, (res) => {
+        if (res?.code === 'AUTH_REQUIRED') {
+          requireSignIn('playlist', openPlaylistModal);
+          return;
+        }
+        if (!res?.ok) return showToast(res?.error || 'Could not start playlist');
+        $('modal-playlist').classList.add('hidden');
+      });
     });
   });
 
@@ -3119,14 +3387,28 @@ function wireUI() {
   // History modal
   if (HISTORY_ENABLED) {
     $('history-btn')?.addEventListener('click', openHistoryModal);
-    $('export-history-btn')?.addEventListener('click', () => {
+    const exportHistory = () => {
       const blob = new Blob([exportHistoryJSON()], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'iddaram-history.json';
       a.click();
+    };
+    $('export-history-btn')?.addEventListener('click', () => {
+      requireSignIn('export', exportHistory);
+    });
+    $('import-history-label')?.addEventListener('click', (e) => {
+      if (!isSignedIn()) {
+        e.preventDefault();
+        requireSignIn('export', () => $('import-history-input')?.click());
+      }
     });
     $('import-history-input')?.addEventListener('change', async (e) => {
+      if (!isSignedIn()) {
+        e.target.value = '';
+        requireSignIn('export', () => $('import-history-input')?.click());
+        return;
+      }
       const file = e.target.files?.[0];
       if (!file) return;
       try {
@@ -3156,6 +3438,7 @@ async function boot() {
   renderPreviewShelf();
   wireUI();
   initCloudAuth();
+  syncSignInLocks();
 
   // Check invite link ?room=CODE
   const params = new URLSearchParams(window.location.search);

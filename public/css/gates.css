@@ -1,0 +1,521 @@
+/* Iddaram — Sign-In Gate UI (Phase 1)
+   All colors use tokens.css vars so all 4 palettes + dark mode work seamlessly.
+   Mobile-first; interactive tap targets >= 44px; respects prefers-reduced-motion. */
+
+/* ============================================================================
+   1. Reusable Sign-In Gate Sheet (bottom sheet on mobile, modal on >=640px)
+   ============================================================================ */
+
+#signin-gate-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 930;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: color-mix(in srgb, var(--ink) 48%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: gateBackdropIn 0.2s ease both;
+}
+
+.gate-sheet-card {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: var(--surface-elevated);
+  color: var(--ink);
+  border-top: 1.5px solid var(--border);
+  border-radius: 24px 24px 0 0;
+  padding: 12px 22px calc(22px + env(safe-area-inset-bottom, 0px));
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  animation: gateSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gate-sheet-grabber {
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 18px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.gate-icon-circle {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.65rem;
+  line-height: 1;
+  background: linear-gradient(145deg, var(--p0-soft), var(--p1-soft));
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.gate-title {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.gate-desc {
+  margin: 0 auto 20px;
+  max-width: 34ch;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.gate-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.gate-signin-btn,
+#gate-signin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 18px;
+  border: 1.5px solid var(--p0-dark);
+  border-radius: 14px;
+  background: var(--p0);
+  color: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+  transition: background 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+}
+
+.gate-signin-btn:hover,
+#gate-signin-btn:hover {
+  background: var(--p0-dark);
+  box-shadow: var(--shadow-md);
+}
+
+.gate-signin-btn:active,
+#gate-signin-btn:active {
+  transform: translateY(1px);
+}
+
+.gate-signin-btn svg,
+#gate-signin-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.gate-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.gate-dismiss:hover {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+/* Desktop modal layout */
+@media (min-width: 640px) {
+  #signin-gate-sheet {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .gate-sheet-card {
+    max-width: 420px;
+    border: 1.5px solid var(--border);
+    border-radius: 24px;
+    padding: 28px 26px 22px;
+    animation: gateModalIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .gate-sheet-grabber {
+    display: none;
+  }
+}
+
+/* ============================================================================
+   2. Subtle Lock Badge & Locked Control State
+      Keep locked controls inviting and legible (no heavy dimming).
+   ============================================================================ */
+
+.is-locked {
+  position: relative;
+}
+
+.lock-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* Corner dot/pill variant for swatches, icon buttons, and star buttons */
+.lock-badge.lock-badge--corner,
+.swatch-btn.is-locked .lock-badge,
+#voice-start-btn.is-locked .lock-badge,
+.fav-btn.is-locked .lock-badge,
+.tile-fav.is-locked .lock-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  z-index: 3;
+}
+
+/* Swatches: keep colors vivid and tappable with a gentle dashed accent */
+.swatch-btn.is-locked {
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+.swatch-btn.is-locked:hover {
+  border-color: var(--p0);
+}
+
+/* Favorites: stay clearly visible and inviting */
+.fav-btn.is-locked,
+.tile-fav.is-locked {
+  opacity: 0.85;
+}
+
+.fav-btn.is-locked:hover,
+.tile-fav.is-locked:hover {
+  opacity: 1;
+}
+
+/* Game Night & Export/Import buttons: slight inviting border cue */
+#home-playlist-btn.is-locked,
+#playlist-btn.is-locked,
+#export-history-btn.is-locked,
+label.is-locked {
+  border-color: var(--border-strong);
+}
+
+/* Ensure touch target clarity on voice button when locked */
+#voice-start-btn.is-locked {
+  overflow: visible;
+}
+
+/* ============================================================================
+   3. Chat Drawer Guest Lock Banner (replaces text composer, keeps reactions)
+   ============================================================================ */
+
+.chat-signin-gate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--ink-muted);
+}
+
+.chat-signin-gate-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+.chat-signin-gate-btn,
+.chat-signin-gate .btn,
+.chat-signin-gate button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--p0-dark);
+  background: var(--p0);
+  color: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.chat-signin-gate-btn:hover,
+.chat-signin-gate .btn:hover,
+.chat-signin-gate button:hover {
+  background: var(--p0-dark);
+}
+
+/* ============================================================================
+   4. History Modal Guest Lock State (blur rows beyond first 3 + overlay card)
+   ============================================================================ */
+
+.history-locked-preview {
+  position: relative;
+  margin-top: 8px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  min-height: 148px;
+}
+
+.history-blur-wrap {
+  filter: blur(4px);
+  opacity: 0.65;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  padding: 4px 0;
+}
+
+.history-lock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--surface) 45%, transparent) 0%,
+    color-mix(in srgb, var(--surface) 92%, transparent) 55%,
+    var(--surface) 100%
+  );
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.history-lock-overlay-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.history-lock-overlay-desc {
+  margin: 0;
+  max-width: 28ch;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.history-lock-overlay button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  border: 1.5px solid var(--p0-dark);
+  background: var(--p0);
+  color: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.history-lock-overlay button:hover {
+  background: var(--p0-dark);
+}
+
+/* ============================================================================
+   5. Voice Invite Bar Guest CTA
+   ============================================================================ */
+
+.voice-invite-signin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--p1-dark);
+  background: var(--p1);
+  color: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.voice-invite-signin:hover {
+  background: var(--p1-dark);
+}
+
+.voice-invite-signin:active {
+  transform: translateY(1px);
+}
+
+/* ============================================================================
+   6. Locked Opponent Filter Strip Nudge
+   ============================================================================ */
+
+.history-opponents-locked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.history-opponents-locked:hover {
+  border-color: var(--p0);
+  background: var(--p0-soft);
+  color: var(--ink);
+}
+
+/* ============================================================================
+   7. Dark Mode Contrast Refinements (still strictly token-based)
+   ============================================================================ */
+
+[data-mode="dark"] .gate-signin-btn,
+[data-mode="dark"] #gate-signin-btn,
+[data-mode="dark"] .chat-signin-gate-btn,
+[data-mode="dark"] .chat-signin-gate .btn,
+[data-mode="dark"] .chat-signin-gate button,
+[data-mode="dark"] .history-lock-overlay button,
+[data-mode="dark"] .voice-invite-signin {
+  color: var(--ink);
+}
+
+[data-mode="dark"] .lock-badge {
+  background: var(--surface-soft);
+  border-color: var(--border-strong);
+  color: var(--ink-muted);
+}
+
+[data-mode="dark"] .gate-signin-btn svg,
+[data-mode="dark"] #gate-signin-btn svg {
+  background: var(--ink);
+}
+
+/* ============================================================================
+   8. Focus Visible & Reduced Motion
+   ============================================================================ */
+
+#signin-gate-sheet button:focus-visible,
+.chat-signin-gate button:focus-visible,
+.history-lock-overlay button:focus-visible,
+.voice-invite-signin:focus-visible,
+.history-opponents-locked:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--p0-ring);
+}
+
+@keyframes gateBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes gateSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gateModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #signin-gate-sheet,
+  .gate-sheet-card,
+  .gate-signin-btn,
+  #gate-signin-btn,
+  .gate-dismiss,
+  .chat-signin-gate button,
+  .history-lock-overlay button,
+  .voice-invite-signin,
+  .history-opponents-locked {
+    animation: none !important;
+    transition: none !important;
+  }
+}

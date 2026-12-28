@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="/css/hub.css" />
   <link rel="stylesheet" href="/css/home.css" />
   <link rel="stylesheet" href="/css/lobby.css" />
+  <link rel="stylesheet" href="/css/gates.css" />
 </head>
 <body>
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
@@ -154,6 +155,28 @@
           <div class="avatar-grid" id="player-avatars" role="radiogroup" aria-labelledby="player-avatars-label"></div>
         </div>
         <button type="button" class="btn btn-primary btn-block" id="profile-done-btn">Done</button>
+      </div>
+    </div>
+
+    <!-- Reusable Sign-In gate sheet (bottom sheet on mobile, modal on desktop) -->
+    <div id="signin-gate-sheet" class="modal-backdrop sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+      <div class="modal-card sheet-card gate-sheet-card">
+        <div class="sheet-grabber gate-sheet-grabber" aria-hidden="true"></div>
+        <div class="gate-icon-circle" id="gate-icon" aria-hidden="true">✨</div>
+        <h3 id="gate-title" class="gate-title">Sign in with Google</h3>
+        <p id="gate-desc" class="gate-desc">Sign in to unlock this feature and keep things synced across devices.</p>
+        <div class="gate-actions">
+          <button type="button" class="btn btn-primary btn-block gate-signin-btn" id="gate-signin-btn">
+            <svg class="google-g-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/>
+              <path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.11z"/>
+              <path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-block gate-dismiss" id="gate-dismiss-btn">Maybe later</button>
+        </div>
       </div>
     </div>
 
@@ -480,6 +503,18 @@
       <input id="chat-input" class="input" type="text" maxlength="200" placeholder="Say something sweet…" />
       <button type="submit" class="btn btn-primary btn-sm">Send</button>
     </form>
+    <div id="chat-signin-gate" class="chat-signin-gate hidden" role="region" aria-label="Sign in to chat">
+      <p class="chat-signin-gate-text">Sign in to send messages to your friend</p>
+      <button type="button" class="btn btn-primary btn-sm chat-signin-gate-btn" id="chat-signin-btn">
+        <svg class="google-g-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/>
+          <path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.11z"/>
+          <path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </button>
+    </div>
   </aside>
 
   <!-- Modal: Game Setup (clean focused launch!) -->
@@ -635,7 +670,7 @@
       <div id="history-list" style="max-height:240px;overflow-y:auto;margin-bottom:14px;"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-soft btn-sm" id="export-history-btn">Export JSON</button>
-        <label class="btn btn-soft btn-sm" style="cursor:pointer;">
+        <label class="btn btn-soft btn-sm" id="import-history-label" style="cursor:pointer;">
           Import JSON
           <input type="file" id="import-history-input" accept="application/json" class="hidden" />
         </label>

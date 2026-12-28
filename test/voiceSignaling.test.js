@@ -68,7 +68,7 @@ test('voice:relayStart and voice:pcm recover auth via {code, token} and use vola
     let p0Token = '';
     let p1Token = '';
 
-    s0.trigger('room:create', { name: 'Hari', avatar: '🦊' }, (res) => {
+    s0.trigger('room:create', { name: 'Hari', avatar: '🦊', uid: 'uid-hari' }, (res) => {
       assert.equal(res.ok, true);
       roomCode = res.state.code;
       p0Token = res.token;

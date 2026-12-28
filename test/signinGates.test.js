@@ -1,0 +1,232 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { GameRegistry } = require('../server/gameRegistry');
+const { HubRoomManager } = require('../server/roomManager');
+const { attachSocketHandlers } = require('../server/socketHandlers');
+
+function createFakeIo() {
+  const sockets = new Map();
+  const roomEmits = [];
+  let connHandler = null;
+
+  const io = {
+    sockets: { sockets },
+    on(event, fn) {
+      if (event === 'connection') connHandler = fn;
+    },
+    to(room) {
+      return {
+        emit(ev, payload) {
+          roomEmits.push({ room, ev, payload });
+        },
+      };
+    },
+  };
+
+  function connect(id) {
+    const handlers = new Map();
+    const received = [];
+    const volatileReceived = [];
+    const sock = {
+      id,
+      received,
+      volatileReceived,
+      on(ev, fn) {
+        handlers.set(ev, fn);
+      },
+      join() {},
+      leave() {},
+      emit(ev, payload) {
+        received.push({ ev, payload });
+      },
+      volatile: {
+        emit(ev, payload) {
+          volatileReceived.push({ ev, payload });
+        },
+      },
+      trigger(ev, payload, cb) {
+        const fn = handlers.get(ev);
+        if (fn) fn(payload, cb);
+      },
+    };
+    sockets.set(id, sock);
+    connHandler(sock);
+    return sock;
+  }
+
+  return { io, connect, sockets, roomEmits };
+}
+
+function setupRoom({ hostUid, guestUid }) {
+  const registry = new GameRegistry(path.join(__dirname, '..', 'server', 'games'));
+  const rooms = new HubRoomManager(registry);
+  const { io, connect, roomEmits } = createFakeIo();
+  const { timerInterval, voiceDisconnectTimers } = attachSocketHandlers(io, rooms, null);
+
+  const s0 = connect('sock-host');
+  const s1 = connect('sock-guest');
+  let code = '';
+  let hostToken = '';
+  let guestToken = '';
+
+  s0.trigger('room:create', { name: 'Host', avatar: '🦊', uid: hostUid }, (res) => {
+    assert.equal(res.ok, true);
+    code = res.state.code;
+    hostToken = res.token;
+  });
+
+  s1.trigger('room:join', { code, name: 'Guest', avatar: '🐰', uid: guestUid }, (res) => {
+    assert.equal(res.ok, true);
+    guestToken = res.token;
+  });
+
+  function cleanup() {
+    clearInterval(timerInterval);
+    for (const t of voiceDisconnectTimers.values()) clearTimeout(t);
+  }
+
+  return { registry, rooms, s0, s1, code, hostToken, guestToken, roomEmits, cleanup };
+}
+
+test('hub:chat rejects guests with AUTH_REQUIRED and allows signed-in players', () => {
+  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+  try {
+    let guestRes = null;
+    ctx.s1.trigger('hub:chat', { code: ctx.code, token: ctx.guestToken, text: 'hello' }, (res) => {
+      guestRes = res;
+    });
+    assert.equal(guestRes.ok, false);
+    assert.equal(guestRes.code, 'AUTH_REQUIRED');
+    assert.equal(ctx.roomEmits.filter((e) => e.ev === 'hub:chat').length, 0);
+
+    let hostRes = null;
+    ctx.s0.trigger('hub:chat', { code: ctx.code, token: ctx.hostToken, text: 'hi there' }, (res) => {
+      hostRes = res;
+    });
+    assert.equal(hostRes.ok, true);
+    const chatEmits = ctx.roomEmits.filter((e) => e.ev === 'hub:chat');
+    assert.equal(chatEmits.length, 1);
+    assert.equal(chatEmits[0].payload.message.text, 'hi there');
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('playlist:start rejects guests with AUTH_REQUIRED; signed-in host can start and guest can next/end', () => {
+  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+  try {
+    const gameIds = ctx.registry.listMeta().slice(0, 2).map((g) => g.id);
+    assert.ok(gameIds.length >= 2, 'need at least 2 registered games for playlist test');
+
+    let guestStartRes = null;
+    ctx.s1.trigger('playlist:start', { code: ctx.code, token: ctx.guestToken, gameIds }, (res) => {
+      guestStartRes = res;
+    });
+    assert.equal(guestStartRes.ok, false);
+    assert.equal(guestStartRes.code, 'AUTH_REQUIRED');
+
+    let hostStartRes = null;
+    ctx.s0.trigger('playlist:start', { code: ctx.code, token: ctx.hostToken, gameIds }, (res) => {
+      hostStartRes = res;
+    });
+    assert.equal(hostStartRes.ok, true);
+
+    // Simulate current game finished so playlist:next advances cleanly
+    const room = ctx.rooms.getRoom(ctx.code);
+    room.status = 'finished';
+
+    let guestNextRes = null;
+    ctx.s1.trigger('playlist:next', { code: ctx.code, token: ctx.guestToken }, (res) => {
+      guestNextRes = res;
+    });
+    assert.equal(guestNextRes.ok, true);
+    assert.equal(guestNextRes.ended, false);
+
+    let guestEndRes = null;
+    ctx.s1.trigger('playlist:end', { code: ctx.code, token: ctx.guestToken }, (res) => {
+      guestEndRes = res;
+    });
+    assert.equal(guestEndRes.ok, true);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('voice signaling/relay events reject guests with AUTH_REQUIRED and do not relay', () => {
+  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+  try {
+    const gatedCalls = [
+      ['voice:invite', { code: ctx.code, token: ctx.guestToken }],
+      ['voice:accept', { code: ctx.code, token: ctx.guestToken }],
+      ['voice:offer', { code: ctx.code, token: ctx.guestToken, sdp: { type: 'offer', sdp: 'v=0' } }],
+      ['voice:answer', { code: ctx.code, token: ctx.guestToken, sdp: { type: 'answer', sdp: 'v=0' } }],
+      ['voice:ice', { code: ctx.code, token: ctx.guestToken, candidate: { candidate: 'a=1' } }],
+      ['voice:relayStart', { code: ctx.code, token: ctx.guestToken, sampleRate: 16000 }],
+      ['voice:pcm', { code: ctx.code, token: ctx.guestToken, pcm: Buffer.alloc(640), sampleRate: 16000 }],
+    ];
+
+    const hostReceivedBefore = ctx.s0.received.length;
+    const hostVolatileBefore = ctx.s0.volatileReceived.length;
+
+    for (const [ev, payload] of gatedCalls) {
+      let cbRes = null;
+      ctx.s1.trigger(ev, payload, (res) => {
+        cbRes = res;
+      });
+      assert.equal(cbRes?.ok, false, `${ev} should reject guest`);
+      assert.equal(cbRes?.code, 'AUTH_REQUIRED', `${ev} should return AUTH_REQUIRED`);
+    }
+
+    assert.equal(ctx.s0.received.length, hostReceivedBefore, 'no gated voice event should be relayed to host');
+    assert.equal(ctx.s0.volatileReceived.length, hostVolatileBefore, 'no gated PCM should be relayed to host');
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('voice:invite, voice:relayStart, and voice:pcm succeed for signed-in player', () => {
+  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: 'uid-guest' });
+  try {
+    let inviteRes = null;
+    ctx.s0.trigger('voice:invite', { code: ctx.code, token: ctx.hostToken }, (res) => {
+      inviteRes = res;
+    });
+    assert.equal(inviteRes.ok, true);
+    assert.ok(ctx.s1.received.some((m) => m.ev === 'voice:invite'));
+
+    ctx.s0.trigger('voice:relayStart', { code: ctx.code, token: ctx.hostToken, sampleRate: 16000 });
+    assert.ok(ctx.s1.received.some((m) => m.ev === 'voice:relayStart'));
+
+    ctx.s0.trigger('voice:pcm', { code: ctx.code, token: ctx.hostToken, pcm: Buffer.alloc(640), sampleRate: 16000 });
+    assert.equal(ctx.s1.volatileReceived.filter((m) => m.ev === 'voice:pcm').length, 1);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('guests can still send hub:reaction, voice:decline, and voice:leave', () => {
+  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+  try {
+    let reactionRes = null;
+    ctx.s1.trigger('hub:reaction', { code: ctx.code, item: '❤️' }, (res) => {
+      reactionRes = res;
+    });
+    assert.equal(reactionRes.ok, true);
+    assert.equal(ctx.roomEmits.filter((e) => e.ev === 'hub:reaction').length, 1);
+
+    let declineRes = null;
+    ctx.s1.trigger('voice:decline', { code: ctx.code, token: ctx.guestToken }, (res) => {
+      declineRes = res;
+    });
+    assert.equal(declineRes.ok, true);
+    assert.ok(ctx.s0.received.some((m) => m.ev === 'voice:decline'));
+
+    ctx.s1.trigger('voice:leave', { code: ctx.code, token: ctx.guestToken });
+    assert.ok(ctx.s0.received.some((m) => m.ev === 'voice:leave'));
+  } finally {
+    ctx.cleanup();
+  }
+});
