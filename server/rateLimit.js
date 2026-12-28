@@ -4,7 +4,7 @@ function createRateLimiter({
   windowMs = 60_000,
   max = 60,
   maxKeys = 10_000,
-  cleanupIntervalMs = Math.max(windowMs, 60_000),
+  cleanupIntervalMs = Math.min(Math.max(windowMs, 60_000), 60 * 60 * 1000),
   nowFn = () => Date.now(),
 } = {}) {
   const hits = new Map(); // key -> number[] (timestamps ascending)

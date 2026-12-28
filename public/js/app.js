@@ -164,6 +164,26 @@ function closeAllModals() {
 }
 
 const FREE_PALETTE = 'coral-teal';
+const FREE_BOT_KEY = 'iddaram_free_bot_used';
+
+function hasUsedFreeBotTrial() {
+  try {
+    return localStorage.getItem(FREE_BOT_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function markFreeBotTrialUsed() {
+  try {
+    localStorage.setItem(FREE_BOT_KEY, '1');
+  } catch (_) {}
+}
+
+function canUseFreeBotTrial() {
+  return !isSignedIn() && !hasUsedFreeBotTrial();
+}
+
 const GOOGLE_G_SVG = `<svg class="google-g-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.11z"/><path fill="#EA4335" d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/></svg>`;
 
 const SIGNIN_GATE_COPY = {
@@ -286,8 +306,9 @@ function syncSignInLocks() {
   applyLockBadge($('playlist-btn'), locked);
   applyLockBadge($('save-stake-btn'), locked);
 
-  // Bot mode buttons
-  applyLockBadge($('play-bot-btn'), locked);
+  // Bot mode buttons (1 free trial on Home; room:addBot stays gated)
+  applyLockBadge($('play-bot-btn'), locked && !canUseFreeBotTrial());
+  applyLockBadge($('landing-bot-btn'), locked && !canUseFreeBotTrial());
   applyLockBadge($('waiting-bot-btn'), locked);
 
   // History export / import buttons
@@ -396,6 +417,37 @@ function hideVictoryOverlay() {
   $('victory-overlay')?.classList.add('hidden');
 }
 
+function buildVictoryChallenge(r, res) {
+  const gameId = r?.game?.id || '';
+  const gameName = r?.game?.meta?.name || state.gamesById.get(gameId)?.name || 'a game';
+  const playUrl = `${window.location.origin}/play/${encodeURIComponent(gameId)}`;
+  let headline;
+  if (res?.isTie) {
+    headline = `We just tied at ${gameName} on Iddaram! Think you can break the tie? 🤝`;
+  } else if (res?.winnerSeat === r?.mySeat) {
+    headline = `I just won ${gameName} on Iddaram! Think you can beat me? 🎮`;
+  } else {
+    headline = `Just played ${gameName} on Iddaram — up for a match? 🎮`;
+  }
+  return {
+    gameId,
+    text: `${headline}\n${playUrl}`,
+  };
+}
+
+function syncVictorySignInNudge() {
+  const victoryNudge = $('victory-signin-nudge');
+  const victoryNudgeBtn = $('victory-signin-btn');
+  const signedIn = isSignedIn();
+  const isGuestBotFinish = !signedIn && Boolean(state.room?.isBotRoom && state.room?.status === 'finished');
+  if (victoryNudgeBtn) {
+    victoryNudgeBtn.textContent = isGuestBotFinish
+      ? 'Enjoyed the match? Sign in for unlimited Bot games & synced stats!'
+      : '☁️ Sign in with Google to save this match';
+  }
+  victoryNudge?.classList.toggle('hidden', signedIn || (!state.lastFinishedMatch && !isGuestBotFinish));
+}
+
 function renderVictoryOverlay() {
   const overlay = $('victory-overlay');
   const r = state.room;
@@ -470,6 +522,15 @@ function renderVictoryOverlay() {
 
   const gameMeta = getCurrentGameMeta(r);
   const hasRules = Array.isArray(gameMeta?.settingSchema) && gameMeta.settingSchema.length > 0;
+  const challenge = buildVictoryChallenge(r, res);
+  const shareRow = challenge.gameId
+    ? `
+      <div class="victory-share-row">
+        <a class="btn btn-sm victory-wa-btn" id="v-share-wa" href="https://wa.me/?text=${encodeURIComponent(challenge.text)}" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+        <button type="button" class="btn btn-soft btn-sm" id="v-copy-challenge">Copy challenge</button>
+      </div>
+    `
+    : '';
 
   $('victory-actions').innerHTML = `
     ${playlistBtn}
@@ -479,12 +540,34 @@ function renderVictoryOverlay() {
       <button type="button" class="btn btn-soft" id="v-see-board">See Board</button>
       <button type="button" class="btn btn-soft" id="v-all-games">All Games</button>
     </div>
+    ${shareRow}
   `;
 
   $('v-rematch')?.addEventListener('click', () => {
-    audio.pop();
-    window.__iddaramTrack?.('rematch_requested', { gameId: r.game?.id || '', source: 'victory' });
-    socket.emit('game:rematch', { code: state.roomCode, token: state.token });
+    const emitRematch = () => {
+      audio.pop();
+      window.__iddaramTrack?.('rematch_requested', { gameId: r.game?.id || '', source: 'victory' });
+      socket.emit('game:rematch', { code: state.roomCode, token: state.token });
+    };
+    if (state.room?.isBotRoom && !isSignedIn()) {
+      requireSignIn('bot', emitRematch);
+      return;
+    }
+    emitRematch();
+  });
+  $('v-share-wa')?.addEventListener('click', () => {
+    haptics(10);
+    window.__iddaramTrack?.('invite_shared', { source: 'victory_wa', gameId: challenge.gameId });
+  });
+  $('v-copy-challenge')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(challenge.text);
+      haptics(10);
+      showToast('Challenge copied! Send it to a friend 🎮');
+      window.__iddaramTrack?.('invite_shared', { source: 'victory_copy', gameId: challenge.gameId });
+    } catch (_) {
+      showToast('Could not copy challenge.');
+    }
   });
   $('v-rules')?.addEventListener('click', () => {
     audio.click();
@@ -507,6 +590,7 @@ function renderVictoryOverlay() {
     if (isFinal) openNightRecap(snapPl, snapPlayers);
   });
 
+  syncVictorySignInNudge();
   overlay.classList.remove('hidden');
 }
 
@@ -997,7 +1081,8 @@ function setBotDifficultyPref(diff) {
 }
 
 function createBotRoomWithGame(preferredGameId = '', settings = null, difficulty = null, onCreated = null) {
-  if (!isSignedIn()) {
+  const usingFreeTrial = !isSignedIn() && canUseFreeBotTrial();
+  if (!isSignedIn() && !usingFreeTrial) {
     requireSignIn('bot', () => createBotRoomWithGame(preferredGameId, settings, difficulty, onCreated));
     return;
   }
@@ -1006,21 +1091,27 @@ function createBotRoomWithGame(preferredGameId = '', settings = null, difficulty
   const diff = setBotDifficultyPref(difficulty || getBotDifficulty());
   const errEl = $('create-error');
   errEl?.classList.add('hidden');
+  const createPayload = {
+    name,
+    avatar: state.myAvatar,
+    uid: state.user?.uid || null,
+    idToken: usingFreeTrial ? null : (state.idToken || null),
+    gameId: preferredGameId || undefined,
+    settings: settings || undefined,
+    difficulty: diff,
+    turnTimerSec: 0,
+  };
+  if (usingFreeTrial) createPayload.freeTrial = true;
   socket.emit(
     'room:createBot',
-    {
-      name,
-      avatar: state.myAvatar,
-      uid: state.user?.uid || null,
-      idToken: state.idToken || null,
-      gameId: preferredGameId || undefined,
-      settings: settings || undefined,
-      difficulty: diff,
-      turnTimerSec: 0,
-    },
+    createPayload,
     (res) => {
       if (!res?.ok) {
         if (res?.code === 'AUTH_REQUIRED') {
+          if (usingFreeTrial) {
+            markFreeBotTrialUsed();
+            syncSignInLocks();
+          }
           openSignInGate('bot');
           return;
         }
@@ -2080,13 +2171,20 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
       `;
 
     $('modal-rematch-btn')?.addEventListener('click', () => {
-      audio.pop();
-      state.setupMode = 'lobby';
-      $('modal-game-setup').classList.add('hidden');
-      window.__iddaramTrack?.('rematch_requested', { gameId: gameId || '', source: 'rules' });
-      socket.emit('game:rematch', { code: state.roomCode, token: state.token }, (res) => {
-        if (!res?.ok && res?.error) showToast(res.error);
-      });
+      const emitRematch = () => {
+        audio.pop();
+        state.setupMode = 'lobby';
+        $('modal-game-setup').classList.add('hidden');
+        window.__iddaramTrack?.('rematch_requested', { gameId: gameId || '', source: 'rules' });
+        socket.emit('game:rematch', { code: state.roomCode, token: state.token }, (res) => {
+          if (!res?.ok && res?.error) showToast(res.error);
+        });
+      };
+      if (state.room?.isBotRoom && !isSignedIn()) {
+        requireSignIn('bot', emitRematch);
+        return;
+      }
+      emitRematch();
     });
   } else if (isBotRoom) {
     $('setup-actions').innerHTML = botAvail.available
@@ -2515,9 +2613,16 @@ function renderResultBanner() {
   `;
 
   $('rematch-btn')?.addEventListener('click', () => {
-    audio.pop();
-    window.__iddaramTrack?.('rematch_requested', { gameId: r.game?.id || '', source: 'banner' });
-    socket.emit('game:rematch', { code: state.roomCode, token: state.token });
+    const emitRematch = () => {
+      audio.pop();
+      window.__iddaramTrack?.('rematch_requested', { gameId: r.game?.id || '', source: 'banner' });
+      socket.emit('game:rematch', { code: state.roomCode, token: state.token });
+    };
+    if (state.room?.isBotRoom && !isSignedIn()) {
+      requireSignIn('bot', emitRematch);
+      return;
+    }
+    emitRematch();
   });
   $('result-rules-btn')?.addEventListener('click', () => {
     audio.click();
@@ -2808,13 +2913,12 @@ function renderAuthUI() {
   const fallbackEl = $('auth-user-fallback');
   const nameEl = $('auth-user-name');
   const homeBanner = $('home-signin-banner');
-  const victoryNudge = $('victory-signin-nudge');
 
   if (!user) {
     signInBtn?.classList.remove('hidden');
     userBtn?.classList.add('hidden');
     homeBanner?.classList.toggle('hidden', Boolean(state.prefs.signinBannerDismissed));
-    victoryNudge?.classList.toggle('hidden', !state.lastFinishedMatch);
+    syncVictorySignInNudge();
     syncSignInLocks();
     return;
   }
@@ -2822,7 +2926,7 @@ function renderAuthUI() {
   signInBtn?.classList.add('hidden');
   userBtn?.classList.remove('hidden');
   homeBanner?.classList.add('hidden');
-  victoryNudge?.classList.add('hidden');
+  syncVictorySignInNudge();
   const firstName = (user.displayName || user.email || 'Account').split(' ')[0];
   if (nameEl) nameEl.textContent = firstName;
 
@@ -3357,6 +3461,10 @@ socket.on('game:event', (data) => {
       renderAuthUI();
     } else if (r.isBotRoom) {
       state.lastFinishedMatch = null;
+      if (!isSignedIn()) {
+        markFreeBotTrialUsed();
+        syncSignInLocks();
+      }
       renderAuthUI();
     }
     renderRoom(data?.event || null);
@@ -4019,6 +4127,45 @@ function wireUI() {
   }
 }
 
+function renderLandingGamePreview(g) {
+  const el = $('invite-preview');
+  if (!el || !g) return;
+  const botAvail = getBotAvailability(g);
+  const botLocked = !isSignedIn() && !canUseFreeBotTrial();
+  el.classList.add('ip-card');
+  el.setAttribute('role', 'region');
+  el.setAttribute('aria-label', `Play ${g.name}`);
+  el.innerHTML = `
+    <div class="ip-avatar" aria-hidden="true">${escapeHtml(g.icon || '🎮')}</div>
+    <h2 class="ip-title">Play ${escapeHtml(g.name)}</h2>
+    <p class="ip-meta">${escapeHtml(g.tagline || g.description || 'Two-player match · no download needed.')}</p>
+    <div class="ip-actions-row">
+      <button type="button" class="btn btn-primary btn-lg" id="landing-invite-btn">Invite a friend →</button>
+      ${botAvail.available
+        ? `<button type="button" class="btn btn-bot btn-lg" id="landing-bot-btn"><span aria-hidden="true">🤖</span> ${canUseFreeBotTrial() ? 'Try vs Bot' : 'Play vs Bot'}</button>`
+        : ''}
+    </div>
+    <button type="button" class="ip-change" id="landing-browse-btn">Browse all games</button>
+  `;
+  el.classList.remove('hidden');
+  applyLockBadge($('landing-bot-btn'), botLocked);
+
+  $('landing-invite-btn')?.addEventListener('click', () => {
+    audio.pop();
+    haptics(10);
+    createRoomWithGame(g.id);
+  });
+  $('landing-bot-btn')?.addEventListener('click', () => {
+    audio.pop();
+    haptics(10);
+    createBotRoomWithGame(g.id);
+  });
+  $('landing-browse-btn')?.addEventListener('click', () => {
+    audio.click();
+    el.classList.add('hidden');
+  });
+}
+
 // Boot
 async function boot() {
   try {
@@ -4063,6 +4210,16 @@ async function boot() {
       const info = await lookupRoomPreview(urlRoom, $('join-room-hint'));
       if (info?.exists) renderInvitePreview(info);
     }
+    return;
+  }
+
+  // Pre-select game when landing on /play/:gameId or /?game=<gameId>
+  const initialGameId = String(window.__IDDARAM_INITIAL_GAME__ || params.get('game') || '').trim().toLowerCase();
+  if (initialGameId && state.gamesById.has(initialGameId)) {
+    const gameMeta = state.gamesById.get(initialGameId);
+    renderLandingGamePreview(gameMeta);
+    const matchingTile = document.querySelector(`#view-home .game-tile[data-game-id="${CSS.escape(initialGameId)}"]`);
+    if (matchingTile) matchingTile.classList.add('is-highlighted');
   }
 }
 

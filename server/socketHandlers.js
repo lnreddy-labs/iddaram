@@ -52,6 +52,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
     voiceInviteSocket: createRateLimiter({ windowMs: 60_000, max: 10, ...(rlCfg.voiceInviteSocket || {}) }),
     voicePcmSocket: createRateLimiter({ windowMs: 1_000, max: 40, ...(rlCfg.voicePcmSocket || {}) }),
     authVerifySocket: createRateLimiter({ windowMs: 60_000, max: 30, ...(rlCfg.authVerifySocket || {}) }),
+    freeBotTrialIp: createRateLimiter({ windowMs: 24 * 60 * 60 * 1000, max: 3, ...(rlCfg.freeBotTrialIp || {}) }),
   };
 
   function destroyRateLimiters() {
@@ -260,11 +261,26 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       }
       try {
         const hostUid = await resolveVerifiedUid(socket, payload);
+        let isFreeTrial = false;
         if (!hostUid) {
-          if (typeof cb === 'function') {
-            cb({ ok: false, error: 'Sign in with Google to play against Iddaram Bot.', code: 'AUTH_REQUIRED' });
+          if (payload?.freeTrial === true) {
+            if (!rateLimiters.freeBotTrialIp.allow(clientIp)) {
+              if (typeof cb === 'function') {
+                cb({
+                  ok: false,
+                  error: 'Sign in with Google for unlimited matches against Iddaram Bot.',
+                  code: 'AUTH_REQUIRED',
+                });
+              }
+              return;
+            }
+            isFreeTrial = true;
+          } else {
+            if (typeof cb === 'function') {
+              cb({ ok: false, error: 'Sign in with Google to play against Iddaram Bot.', code: 'AUTH_REQUIRED' });
+            }
+            return;
           }
-          return;
         }
         const res = rooms.createBotRoom({
           hostName: payload.name,
@@ -275,6 +291,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
           settings: payload.settings,
           difficulty: payload.difficulty,
           turnTimerSec: payload.turnTimerSec,
+          isFreeTrial,
           socketId: socket.id,
         });
         if (res.error) {
@@ -283,7 +300,9 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
         }
         socket.join(res.room.code);
         if (typeof cb === 'function') {
-          cb({ ok: true, token: res.player.token, state: serializeForSeat(res.room, res.player.seat) });
+          const reply = { ok: true, token: res.player.token, state: serializeForSeat(res.room, res.player.seat) };
+          if (isFreeTrial) reply.freeTrial = true;
+          cb(reply);
         }
       } catch (err) {
         if (typeof cb === 'function') cb({ ok: false, error: 'Could not create bot room.' });

@@ -131,20 +131,186 @@ function computeBuildVersion(publicDir) {
   return hash.digest('hex').slice(0, 10);
 }
 
-function renderVersionedHtml(rawHtml, version) {
+const DEFAULT_PUBLIC_ORIGIN = 'https://iddaram.cloud.run';
+
+function getPublicOrigin(options = {}) {
+  const raw = String(options.publicOrigin || process.env.PUBLIC_ORIGIN || DEFAULT_PUBLIC_ORIGIN).trim();
+  return (raw || DEFAULT_PUBLIC_ORIGIN).replace(/\/+$/, '');
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeXml(str) {
+  return escapeHtml(str);
+}
+
+function safeJsonForScript(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function injectBeforeHeadClose(html, snippet) {
+  if (/<\/head>/i.test(html)) {
+    return html.replace(/<\/head>/i, () => `  ${snippet}\n</head>`);
+  }
+  return `${snippet}\n${html}`;
+}
+
+function replaceOrInsertTitle(html, title) {
+  const tag = `<title>${escapeHtml(title)}</title>`;
+  if (/<title\b[^>]*>[\s\S]*?<\/title>/i.test(html)) {
+    return html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => tag);
+  }
+  return injectBeforeHeadClose(html, tag);
+}
+
+function replaceOrInsertMeta(html, attrName, attrValue, content) {
+  const escapedAttr = attrValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const tag = `<meta ${attrName}="${attrValue}" content="${escapeHtml(content)}" />`;
+  const re = new RegExp(
+    `<meta\\b[^>]*\\b${attrName}\\s*=\\s*["']${escapedAttr}["'][^>]*\\/?>`,
+    'i'
+  );
+  if (re.test(html)) {
+    return html.replace(re, () => tag);
+  }
+  return injectBeforeHeadClose(html, tag);
+}
+
+function replaceOrInsertCanonical(html, href) {
+  const tag = `<link rel="canonical" href="${escapeHtml(href)}" />`;
+  const re = /<link\b[^>]*\brel\s*=\s*["']canonical["'][^>]*\/?>/i;
+  if (re.test(html)) {
+    return html.replace(re, () => tag);
+  }
+  return injectBeforeHeadClose(html, tag);
+}
+
+function injectNoscriptSummary(html, noscriptHtml) {
+  if (/<body\b[^>]*>/i.test(html)) {
+    return html.replace(/<body\b[^>]*>/i, (match) => `${match}\n  ${noscriptHtml}`);
+  }
+  return `${html}\n${noscriptHtml}`;
+}
+
+function renderPageHtml(rawHtml, version, { gameMeta = null, canonicalUrl = '', origin = DEFAULT_PUBLIC_ORIGIN, roomCode = '', gameCount = 18 } = {}) {
+  const siteOrigin = String(origin || DEFAULT_PUBLIC_ORIGIN).replace(/\/+$/, '');
+  const ogImage = `${siteOrigin}/icons/og-card.png`;
+  const cleanRoomCode = normalizeRoomCode(String(roomCode || ''));
   const v = encodeURIComponent(version);
-  const withVersionedAssets = rawHtml.replace(
+
+  let html = rawHtml.replace(
     /((?:href|src)=["'])(\/(?:css|js|manifest\.json)[^"']*?)(["'])/g,
     (full, prefix, url, suffix) => {
       if (url.includes('?')) return full;
       return `${prefix}${url}?v=${v}${suffix}`;
     }
   );
-  const versionScript = `<script>window.__IDDARAM_VERSION__=${JSON.stringify(version)};</script>`;
-  if (withVersionedAssets.includes('</head>')) {
-    return withVersionedAssets.replace('</head>', `  ${versionScript}\n</head>`);
+
+  let title = cleanRoomCode
+    ? 'Join my match on Iddaram!'
+    : 'Iddaram — Play 18 Two-Player Games Together';
+  let description = cleanRoomCode
+    ? 'Tap to join — no download needed. Play cozy real-time two-player games together with live voice chat.'
+    : 'One link, no download. Play SOS, Ludo, Word Duel, Bingo, Chess, Sketch & Guess and 12 more cozy games with friends, couples, and family.';
+  let canonical = canonicalUrl || `${siteOrigin}/`;
+  let ogUrl = canonical;
+  const scripts = [`window.__IDDARAM_VERSION__=${safeJsonForScript(version)};`];
+  let jsonLdTag = '';
+  let noscriptTag = '';
+
+  if (gameMeta && gameMeta.id) {
+    const gameId = String(gameMeta.id);
+    const gameName = String(gameMeta.name || gameId);
+    const gameTagline = String(gameMeta.tagline || '');
+    const gameDesc = String(gameMeta.description || gameTagline);
+    canonical = `${siteOrigin}/play/${encodeURIComponent(gameId)}`;
+
+    if (cleanRoomCode) {
+      title = `Join my ${gameName} match on Iddaram!`;
+      description = gameTagline
+        ? `${gameTagline}. Tap to join — no download needed.`
+        : `Tap to join my ${gameName} match on Iddaram — no download needed.`;
+      ogUrl = `${siteOrigin}/?room=${encodeURIComponent(cleanRoomCode)}&game=${encodeURIComponent(gameId)}`;
+    } else {
+      title = `Play ${gameName} Online with a Friend — Iddaram`;
+      description = gameDesc
+        ? `${gameDesc} One link, no download.`
+        : `Play ${gameName} online with a friend, partner, or family member. One link, no download.`;
+      ogUrl = canonical;
+    }
+
+    scripts.push(`window.__IDDARAM_INITIAL_GAME__=${safeJsonForScript(gameId)};`);
+
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@type': 'VideoGame',
+      name: `${gameName} — Iddaram`,
+      description: gameDesc || gameTagline || description,
+      url: canonical,
+      image: ogImage,
+      gamePlatform: 'Web Browser',
+      applicationCategory: 'Game',
+      playMode: ['MultiPlayer', 'CoOp'],
+      numberOfPlayers: {
+        '@type': 'QuantitativeValue',
+        minValue: 2,
+        maxValue: 2,
+      },
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+      genre: Array.isArray(gameMeta.category) && gameMeta.category.length > 0
+        ? gameMeta.category
+        : ['Two-Player', 'Casual'],
+    };
+    jsonLdTag = `<script type="application/ld+json">${safeJsonForScript(jsonLd)}</script>`;
+    noscriptTag = `<noscript><main style="max-width:640px;margin:24px auto;padding:16px;font-family:system-ui,sans-serif"><h1>Play ${escapeHtml(gameName)} Online — Iddaram</h1><p>${escapeHtml(description)}</p><p><a href="${escapeHtml(siteOrigin)}/">Browse all ${escapeHtml(String(gameCount))} two-player games on Iddaram</a></p></main></noscript>`;
+  } else if (cleanRoomCode) {
+    ogUrl = `${siteOrigin}/?room=${encodeURIComponent(cleanRoomCode)}`;
   }
-  return `${versionScript}\n${withVersionedAssets}`;
+
+  html = replaceOrInsertTitle(html, title);
+  html = replaceOrInsertMeta(html, 'name', 'description', description);
+  html = replaceOrInsertCanonical(html, canonical);
+  html = replaceOrInsertMeta(html, 'property', 'og:type', 'website');
+  html = replaceOrInsertMeta(html, 'property', 'og:site_name', 'Iddaram');
+  html = replaceOrInsertMeta(html, 'property', 'og:title', title);
+  html = replaceOrInsertMeta(html, 'property', 'og:description', description);
+  html = replaceOrInsertMeta(html, 'property', 'og:url', ogUrl);
+  html = replaceOrInsertMeta(html, 'property', 'og:image', ogImage);
+  html = replaceOrInsertMeta(html, 'property', 'og:image:width', '1200');
+  html = replaceOrInsertMeta(html, 'property', 'og:image:height', '630');
+  html = replaceOrInsertMeta(html, 'name', 'twitter:card', 'summary_large_image');
+  html = replaceOrInsertMeta(html, 'name', 'twitter:title', title);
+  html = replaceOrInsertMeta(html, 'name', 'twitter:description', description);
+  html = replaceOrInsertMeta(html, 'name', 'twitter:image', ogImage);
+
+  html = injectBeforeHeadClose(html, `<script>${scripts.join('')}</script>`);
+  if (jsonLdTag) {
+    html = injectBeforeHeadClose(html, jsonLdTag);
+  }
+  if (noscriptTag) {
+    html = injectNoscriptSummary(html, noscriptTag);
+  }
+  return html;
+}
+
+function renderVersionedHtml(rawHtml, version) {
+  return renderPageHtml(rawHtml, version);
 }
 
 function createIddaramServer(options = {}) {
@@ -173,6 +339,7 @@ function createIddaramServer(options = {}) {
   const telemetryRateLimiter = createRateLimiter({ windowMs: 60_000, max: 60, ...(options.telemetryRateLimit || {}) });
   const publicDir = path.join(__dirname, 'public');
   const buildVersion = options.version || computeBuildVersion(publicDir);
+  const siteOrigin = getPublicOrigin(options);
 
   const indexPath = path.join(publicDir, 'index.html');
   const swPath = path.join(publicDir, 'sw.js');
@@ -239,16 +406,42 @@ function createIddaramServer(options = {}) {
     return Boolean(process.env.METERED_DOMAIN && process.env.METERED_API_KEY);
   }
 
-  function sendIndexHtml(_req, res) {
+  function lookupGame(rawGameId) {
+    if (typeof rawGameId !== 'string') return null;
+    const trimmed = rawGameId.trim();
+    if (!trimmed) return null;
+    return registry.get(trimmed) || registry.get(trimmed.toLowerCase()) || null;
+  }
+
+  function sendRenderedHtml(res, { gameMeta = null, canonicalUrl = '', roomCode = '', status = 200 } = {}) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     try {
       const raw = fs.readFileSync(indexPath, 'utf8');
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.send(renderVersionedHtml(raw, buildVersion));
+      return res.status(status).send(
+        renderPageHtml(raw, buildVersion, {
+          gameMeta,
+          canonicalUrl: canonicalUrl || `${siteOrigin}/`,
+          origin: siteOrigin,
+          roomCode,
+          gameCount: registry.games.size,
+        })
+      );
     } catch (_) {
-      res.sendFile(indexPath);
+      return res.status(status).sendFile(indexPath);
     }
+  }
+
+  function sendIndexHtml(req, res) {
+    const plugin = lookupGame(req?.query?.game);
+    const gameMeta = plugin ? { id: plugin.id, ...plugin.meta } : null;
+    const roomCode = typeof req?.query?.room === 'string' ? req.query.room : '';
+    return sendRenderedHtml(res, {
+      gameMeta,
+      canonicalUrl: `${siteOrigin}/`,
+      roomCode,
+    });
   }
 
   // Strictly rate-limited telemetry endpoint (max 4kb body, allowlisted events & keys)
@@ -298,6 +491,51 @@ function createIddaramServer(options = {}) {
   });
 
   app.use(express.json({ limit: '64kb' }));
+
+  // Dynamic XML sitemap for SEO
+  app.get('/sitemap.xml', (_req, res) => {
+    const urls = [
+      { loc: `${siteOrigin}/`, changefreq: 'weekly', priority: '1.0' },
+      ...registry.listMeta().map((g) => ({
+        loc: `${siteOrigin}/play/${encodeURIComponent(g.id)}`,
+        changefreq: 'weekly',
+        priority: '0.8',
+      })),
+      { loc: `${siteOrigin}/privacy.html`, changefreq: 'monthly', priority: '0.3' },
+      { loc: `${siteOrigin}/terms.html`, changefreq: 'monthly', priority: '0.3' },
+    ];
+    const body = urls
+      .map(
+        (u) =>
+          `  <url><loc>${escapeXml(u.loc)}</loc><changefreq>${u.changefreq}</changefreq><priority>${u.priority}</priority></url>`
+      )
+      .join('\n');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.send(xml);
+  });
+
+  // Dedicated SSR/OG landing pages per game (/play/sos, /play/ludo, etc.)
+  app.get('/play/:gameId', (req, res) => {
+    const plugin = lookupGame(req.params.gameId);
+    if (!plugin) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res
+        .status(404)
+        .send(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>Game not found — Iddaram</title></head><body style="font-family:system-ui,sans-serif;max-width:520px;margin:64px auto;padding:0 20px;text-align:center;background:#FAF7F2;color:#22252A"><h1>Game not found</h1><p>We could not find that game on Iddaram.</p><p><a href="/" style="color:#E05A47;font-weight:700;text-decoration:none">← Browse all games</a></p></body></html>`
+        );
+    }
+    const gameMeta = { id: plugin.id, ...plugin.meta };
+    const roomCode = typeof req.query?.room === 'string' ? req.query.room : '';
+    return sendRenderedHtml(res, {
+      gameMeta,
+      canonicalUrl: `${siteOrigin}/play/${encodeURIComponent(plugin.id)}`,
+      roomCode,
+    });
+  });
 
   // Always serve index.html & sw.js uncached with automatic build-version injection
   app.get(['/', '/index.html'], sendIndexHtml);
@@ -486,4 +724,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createIddaramServer };
+module.exports = { createIddaramServer, renderPageHtml };

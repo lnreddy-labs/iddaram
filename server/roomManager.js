@@ -153,6 +153,7 @@ class HubRoomManager {
       coupleKey: normalizeCoupleKey(coupleKey || ''),
       status: 'lobby', // 'lobby' | 'playing' | 'finished'
       isBotRoom: false,
+      isFreeTrial: false,
       botDifficulty: null,
       players: [player],
       selectedGameId: validGame,
@@ -202,6 +203,7 @@ class HubRoomManager {
     settings,
     difficulty,
     turnTimerSec,
+    isFreeTrial = false,
     socketId,
   } = {}) {
     const validGame = preferredGameId && this.registry.has(preferredGameId) ? preferredGameId : null;
@@ -228,6 +230,7 @@ class HubRoomManager {
     const { room, player } = created;
 
     room.isBotRoom = true;
+    room.isFreeTrial = Boolean(isFreeTrial);
     room.botDifficulty = diff;
     if (validGame && settings && typeof settings === 'object') {
       room.gameSettings = this._normalizeSettings(validGame, settings);
@@ -907,6 +910,7 @@ class HubRoomManager {
       status: room.status,
       mySeat: seat,
       isBotRoom: Boolean(room.isBotRoom),
+      isFreeTrial: Boolean(room.isFreeTrial),
       botDifficulty: room.isBotRoom ? (room.botDifficulty || DEFAULT_BOT_DIFFICULTY) : null,
       botThinking: Boolean(options.botThinking),
       players: playersPublic,
