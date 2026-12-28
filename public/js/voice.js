@@ -21,6 +21,11 @@ const RELAY_CHUNK_SAMPLES = 960; // 60 ms @ 16 kHz (1920 bytes Int16)
 const RING_TIMEOUT_MS = 45000;
 const OFFERER_RELAY_FALLBACK_MS = 7500;
 const ANSWERER_RELAY_FALLBACK_MS = 9500;
+const NO_TURN_OFFERER_FALLBACK_MS = 2200; // Fast P2P probe before relay when no TURN server is configured
+const NO_TURN_ANSWERER_FALLBACK_MS = 3200;
+const NO_TURN_ONE_WAY_WATCHDOG_MS = 2500;
+const ONE_WAY_WATCHDOG_MS = 6000;
+const ICE_CACHE_TTL_MS = 5 * 60 * 1000;
 const HIDDEN_HANGUP_MS = 15000; // Auto-end call if phone stays locked/backgrounded for 15s
 
 const WORKLET_CODE = `
@@ -284,6 +289,8 @@ export class VoiceChat {
     this.pendingIce = [];
     this.iceServers = DEFAULT_ICE;
     this.hasTurn = false;
+    this.iceLoadedAt = 0;
+    this._iceFetchPromise = null;
     this.isOfferer = false;
     this.iceRestartAttempted = false;
 
@@ -295,6 +302,8 @@ export class VoiceChat {
 
     this.relayCtx = null;
     this.workletLoadedCtx = null;
+    this.workletLoadingPromise = null;
+    this.workletLoadingCtx = null;
     this.relaySource = null;
     this.relayCaptureNode = null;
     this.relayPlayerNode = null;
@@ -372,25 +381,40 @@ export class VoiceChat {
     });
   }
 
+  prefetchIceServers() {
+    this._loadIceServers().catch(() => {});
+  }
+
   async _loadIceServers() {
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeout = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
-    try {
-      const res = await fetch('/api/ice', ctrl ? { signal: ctrl.signal } : undefined);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
-          this.iceServers = data.iceServers;
-          this.hasTurn = this.iceServers.some((s) => {
-            const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
-            return urls.some((u) => typeof u === 'string' && /^turns?:/i.test(u));
-          });
-        }
-      }
-    } catch (_) {
-    } finally {
-      if (timeout) clearTimeout(timeout);
+    if (this.iceLoadedAt && Date.now() - this.iceLoadedAt < ICE_CACHE_TTL_MS) {
+      return;
     }
+    if (this._iceFetchPromise) {
+      return this._iceFetchPromise;
+    }
+    this._iceFetchPromise = (async () => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeout = ctrl ? setTimeout(() => ctrl.abort(), 1000) : null;
+      try {
+        const res = await fetch('/api/ice', ctrl ? { signal: ctrl.signal } : undefined);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+            this.iceServers = data.iceServers;
+            this.hasTurn = this.iceServers.some((s) => {
+              const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+              return urls.some((u) => typeof u === 'string' && /^turns?:/i.test(u));
+            });
+            this.iceLoadedAt = Date.now();
+          }
+        }
+      } catch (_) {
+      } finally {
+        if (timeout) clearTimeout(timeout);
+        this._iceFetchPromise = null;
+      }
+    })();
+    return this._iceFetchPromise;
   }
 
   _isSupported() {
@@ -404,6 +428,8 @@ export class VoiceChat {
       if (!this.relayCtx || this.relayCtx.state === 'closed') {
         this.relayCtx = new AC();
         this.workletLoadedCtx = null;
+        this.workletLoadingCtx = null;
+        this.workletLoadingPromise = null;
         this.relayCtx.onstatechange = () => {
           if (!this.relayCtx) return;
           if (this.relayCtx.state === 'running' && this.audioBlocked && this.relayActive) {
@@ -614,7 +640,9 @@ export class VoiceChat {
       clearTimeout(this.connectingTimer);
       this.connectingTimer = null;
     }
-    const waitMs = this.isOfferer ? OFFERER_RELAY_FALLBACK_MS : ANSWERER_RELAY_FALLBACK_MS;
+    const waitMs = this.hasTurn
+      ? (this.isOfferer ? OFFERER_RELAY_FALLBACK_MS : ANSWERER_RELAY_FALLBACK_MS)
+      : (this.isOfferer ? NO_TURN_OFFERER_FALLBACK_MS : NO_TURN_ANSWERER_FALLBACK_MS);
     this.connectingTimer = setTimeout(() => {
       if (this.status === 'connecting' && !this.relayActive && !this.relayStarting) {
         this._enterRelayMode(true);
@@ -691,20 +719,36 @@ export class VoiceChat {
 
   /* -------- Universal Cross-Network 16 kHz PCM16 Audio Relay -------- */
 
+  _preloadWorklet() {
+    if (this.relayCtx && this.relayCtx.state !== 'closed') {
+      this._ensureWorkletLoaded(this.relayCtx).catch(() => {});
+    }
+  }
+
   async _ensureWorkletLoaded(ctx) {
     if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return false;
     if (this.workletLoadedCtx === ctx) return true;
+    if (this.workletLoadingCtx === ctx && this.workletLoadingPromise) {
+      return this.workletLoadingPromise;
+    }
     const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
     const url = URL.createObjectURL(blob);
-    try {
-      await ctx.audioWorklet.addModule(url);
-      this.workletLoadedCtx = ctx;
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    this.workletLoadingCtx = ctx;
+    this.workletLoadingPromise = ctx.audioWorklet
+      .addModule(url)
+      .then(() => {
+        this.workletLoadedCtx = ctx;
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => {
+        URL.revokeObjectURL(url);
+        if (this.workletLoadingCtx === ctx) {
+          this.workletLoadingCtx = null;
+          this.workletLoadingPromise = null;
+        }
+      });
+    return this.workletLoadingPromise;
   }
 
   async _enterRelayMode(notifyPartner = false) {
@@ -1088,7 +1132,7 @@ export class VoiceChat {
       }
 
       this._enterRelayMode(true);
-    }, this.isOfferer ? 3000 : 5500);
+    }, this.hasTurn ? (this.isOfferer ? 3000 : 5500) : (this.isOfferer ? 1500 : 2500));
   }
 
   async _flushPendingIce() {
@@ -1145,13 +1189,14 @@ export class VoiceChat {
         });
         this.p2pInboundBytes = inboundBytes;
 
-        // One-way P2P watchdog: if connected >6s with zero inbound audio bytes while partner isn't muted,
+        // One-way P2P watchdog: if connected with zero inbound audio bytes while partner isn't muted,
         // automatically switch BOTH sides to universal relay so one-way NAT never leaves a player deaf!
+        const oneWayLimitMs = this.hasTurn ? ONE_WAY_WATCHDOG_MS : NO_TURN_ONE_WAY_WATCHDOG_MS;
         if (
           !this.partnerMuted &&
           inboundBytes === 0 &&
           this.p2pConnectedAt > 0 &&
-          Date.now() - this.p2pConnectedAt > 6000
+          Date.now() - this.p2pConnectedAt > oneWayLimitMs
         ) {
           this._enterRelayMode(true);
           return;
@@ -1239,6 +1284,7 @@ export class VoiceChat {
     this.status = 'requesting';
     this._emitChange();
     this.unlockPlayback();
+    this._preloadWorklet();
 
     const [stream] = await Promise.all([this._acquireMic(sessionId), this._loadIceServers()]);
     if (sessionId !== this.callSessionId) return;
@@ -1291,6 +1337,7 @@ export class VoiceChat {
     this.status = 'requesting';
     this._emitChange();
     this.unlockPlayback();
+    this._preloadWorklet();
 
     const [stream] = await Promise.all([this._acquireMic(sessionId), this._loadIceServers()]);
     if (sessionId !== this.callSessionId) return;

@@ -2571,6 +2571,7 @@ function renderRoom(lastEvent) {
     $('header-room-code').textContent = r.code;
     headerPill.title = 'Copy invite link';
     headerPill.setAttribute('aria-label', 'Copy invite link');
+    if (partnerPresent) voiceChat.prefetchIceServers();
   }
   updateUrl();
   renderChat();
