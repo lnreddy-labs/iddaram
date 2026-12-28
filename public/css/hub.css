@@ -261,8 +261,115 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 520px) {
-  .auth-btn-label { display: none; }
+  .auth-signin-btn {
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 0.78rem;
+  }
   .auth-user-name { max-width: 72px; }
+}
+
+.home-signin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1.5px solid var(--p1-ring);
+  background: linear-gradient(135deg, var(--surface) 0%, var(--p1-soft) 100%);
+  box-shadow: var(--shadow-sm);
+}
+[data-mode="dark"] .home-signin-card {
+  background: linear-gradient(135deg, var(--surface) 0%, rgba(42, 123, 118, 0.16) 100%);
+}
+.home-signin-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.home-signin-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.home-signin-copy strong {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+.home-signin-copy span {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+.home-signin-dismiss {
+  padding: 4px 8px;
+  min-height: 30px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.home-signin-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.home-signin-perk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.home-signin-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.home-signin-cta {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--ink);
+  font-weight: 700;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+}
+.home-signin-cta:hover {
+  border-color: var(--p1);
+}
+
+.victory-signin-nudge {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  text-align: center;
+}
+.victory-signin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  color: var(--p1-dark);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.victory-signin-btn:hover {
+  background: var(--p1-soft);
+}
+[data-mode="dark"] .victory-signin-btn {
+  color: #8BE0D8;
 }
 
 .cold-start-banner {

@@ -375,11 +375,16 @@ function getFavorites() {
 
 function toggleFavorite(gameId) {
   const favs = new Set(getFavorites());
-  if (favs.has(gameId)) favs.delete(gameId);
-  else favs.add(gameId);
+  const added = !favs.has(gameId);
+  if (added) favs.add(gameId);
+  else favs.delete(gameId);
   const next = Array.from(favs);
   state.prefs = savePrefs({ favorites: next });
   syncProfileToCloud();
+  if (added && !state.user && !state.favoriteToastShown) {
+    state.favoriteToastShown = true;
+    showToast('⭐ Saved on this device · Sign in anytime to sync');
+  }
   renderGamesGrid();
   audio.click();
 }
@@ -1505,15 +1510,21 @@ function renderAuthUI() {
   const photoEl = $('auth-user-photo');
   const fallbackEl = $('auth-user-fallback');
   const nameEl = $('auth-user-name');
+  const homeBanner = $('home-signin-banner');
+  const victoryNudge = $('victory-signin-nudge');
 
   if (!user) {
     signInBtn?.classList.remove('hidden');
     userBtn?.classList.add('hidden');
+    homeBanner?.classList.toggle('hidden', Boolean(state.prefs.signinBannerDismissed));
+    victoryNudge?.classList.toggle('hidden', !state.lastFinishedMatch);
     return;
   }
 
   signInBtn?.classList.add('hidden');
   userBtn?.classList.remove('hidden');
+  homeBanner?.classList.add('hidden');
+  victoryNudge?.classList.add('hidden');
   const firstName = (user.displayName || user.email || 'Account').split(' ')[0];
   if (nameEl) nameEl.textContent = firstName;
 
@@ -1586,10 +1597,20 @@ async function handleGoogleSignIn() {
 }
 
 function initCloudAuth() {
+  renderAuthUI();
   subscribeAuth(async (user) => {
     state.user = user || null;
     renderAuthUI();
     if (!user) return;
+
+    if (state.lastFinishedMatch) {
+      const pending = state.lastFinishedMatch;
+      state.lastFinishedMatch = null;
+      const saved = await recordCloudMatch(pending).catch(() => ({ ok: false }));
+      if (saved?.ok) {
+        showToast('Match saved to your Cloud SQL history! ☁️');
+      }
+    }
 
     const firstName = (user.displayName || '').split(' ')[0].trim();
     const cloud = await loadCloudProfile();
@@ -1880,8 +1901,12 @@ socket.on('game:event', (data) => {
       };
       recordLocalMatch(matchEntry);
       if (state.user) {
+        state.lastFinishedMatch = null;
         recordCloudMatch(matchEntry).catch(() => {});
+      } else {
+        state.lastFinishedMatch = matchEntry;
       }
+      renderAuthUI();
     }
     renderRoom(data?.event || null);
     scheduleVictoryReveal();
@@ -2264,6 +2289,19 @@ function wireUI() {
 
   // Google Sign-In & Account modal
   $('auth-signin-btn')?.addEventListener('click', () => {
+    audio.click();
+    handleGoogleSignIn();
+  });
+  $('home-signin-btn')?.addEventListener('click', () => {
+    audio.click();
+    handleGoogleSignIn();
+  });
+  $('home-signin-dismiss')?.addEventListener('click', () => {
+    audio.click();
+    state.prefs = savePrefs({ signinBannerDismissed: true });
+    $('home-signin-banner')?.classList.add('hidden');
+  });
+  $('victory-signin-btn')?.addEventListener('click', () => {
     audio.click();
     handleGoogleSignIn();
   });
