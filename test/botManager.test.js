@@ -360,7 +360,7 @@ test('socketHandlers wires room:createBot, room:addBot, room:setBotDifficulty, a
 
     // room:createBot
     let createCb = null;
-    s0.trigger('room:createBot', { name: 'Hari', avatar: '🦊', gameId: 'mock', difficulty: 'easy', settings: { target: 2 } }, (res) => {
+    s0.trigger('room:createBot', { name: 'Hari', avatar: '🦊', uid: 'uid-hari', gameId: 'mock', difficulty: 'easy', settings: { target: 2 } }, (res) => {
       createCb = res;
     });
     assert.equal(createCb.ok, true);
@@ -413,7 +413,7 @@ test('socketHandlers wires room:createBot, room:addBot, room:setBotDifficulty, a
     // room:addBot converts a normal room
     const s1 = io.connect('s1');
     let normalCreate = null;
-    s1.trigger('room:create', { name: 'Priya' }, (res) => { normalCreate = res; });
+    s1.trigger('room:create', { name: 'Priya', uid: 'uid-priya' }, (res) => { normalCreate = res; });
     let addBotCb = null;
     s1.trigger('room:addBot', { code: normalCreate.state.code, token: normalCreate.token, difficulty: 'medium' }, (res) => {
       addBotCb = res;

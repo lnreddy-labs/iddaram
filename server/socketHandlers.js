@@ -125,6 +125,12 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
 
     socket.on('room:createBot', (payload = {}, cb) => {
       try {
+        if (!payload || typeof payload.uid !== 'string' || !payload.uid.trim()) {
+          if (typeof cb === 'function') {
+            cb({ ok: false, error: 'Sign in with Google to play against Iddaram Bot.', code: 'AUTH_REQUIRED' });
+          }
+          return;
+        }
         const res = rooms.createBotRoom({
           hostName: payload.name,
           hostAvatar: payload.avatar,
@@ -151,6 +157,13 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
 
     socket.on('room:addBot', (payload = {}, cb) => {
       try {
+        const player = resolvePlayerByToken(payload.code, payload.token);
+        if (player && !isSignedIn(player)) {
+          if (typeof cb === 'function') {
+            cb({ ok: false, error: 'Sign in with Google to play against Iddaram Bot.', code: 'AUTH_REQUIRED' });
+          }
+          return;
+        }
         const res = rooms.addBotToRoom(payload.code, payload.token, { difficulty: payload.difficulty });
         if (res.error) {
           if (typeof cb === 'function') cb({ ok: false, error: res.error });

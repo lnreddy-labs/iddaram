@@ -199,6 +199,11 @@ const SIGNIN_GATE_COPY = {
     title: 'Export & import your history',
     desc: 'Sign in with Google to back up or restore your match history as JSON anytime.',
   },
+  bot: {
+    icon: '🤖',
+    title: 'Play vs Iddaram Bot',
+    desc: 'Sign in with Google to challenge Iddaram Bot solo across 17 games on Easy, Medium, or Hard!',
+  },
 };
 
 function isSignedIn() {
@@ -277,6 +282,10 @@ function syncSignInLocks() {
   applyLockBadge($('home-playlist-btn'), locked);
   applyLockBadge($('playlist-btn'), locked);
   applyLockBadge($('save-stake-btn'), locked);
+
+  // Bot mode buttons
+  applyLockBadge($('play-bot-btn'), locked);
+  applyLockBadge($('waiting-bot-btn'), locked);
 
   // History export / import buttons
   applyLockBadge($('export-history-btn'), locked);
@@ -983,6 +992,9 @@ function setBotDifficultyPref(diff) {
 }
 
 function createBotRoomWithGame(preferredGameId = '', settings = null, difficulty = null, onCreated = null) {
+  if (!requireSignIn('bot', () => createBotRoomWithGame(preferredGameId, settings, difficulty, onCreated))) {
+    return;
+  }
   const name = getPlayerName();
   if (!name) return;
   const diff = setBotDifficultyPref(difficulty || getBotDifficulty());
@@ -1001,6 +1013,10 @@ function createBotRoomWithGame(preferredGameId = '', settings = null, difficulty
     },
     (res) => {
       if (!res?.ok) {
+        if (res?.code === 'AUTH_REQUIRED') {
+          openSignInGate('bot');
+          return;
+        }
         const msg = res?.error || 'Could not start a bot game.';
         if (errEl && !$('view-home')?.classList.contains('hidden')) {
           errEl.textContent = msg;
@@ -1025,9 +1041,16 @@ function createBotRoomWithGame(preferredGameId = '', settings = null, difficulty
 
 function addBotToCurrentRoom(difficulty = null) {
   if (!state.roomCode || !state.token) return;
+  if (!requireSignIn('bot', () => addBotToCurrentRoom(difficulty))) {
+    return;
+  }
   const diff = setBotDifficultyPref(difficulty || getBotDifficulty());
   socket.emit('room:addBot', { code: state.roomCode, token: state.token, difficulty: diff }, (res) => {
     if (!res?.ok) {
+      if (res?.code === 'AUTH_REQUIRED') {
+        openSignInGate('bot');
+        return;
+      }
       showToast(res?.error || 'Could not add bot right now.');
       return;
     }
@@ -2069,7 +2092,8 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
     const primaryBtn = ready
       ? `<button type="button" class="btn btn-primary btn-lg" id="modal-start-btn" style="flex:1;">Play ${escapeHtml(meta.name)} Together →</button>`
       : `<button type="button" class="btn btn-soft btn-lg" data-close-setup="1" style="flex:1;">Saved! Waiting for friend…</button>`;
-    const vsBotBtn = `<button type="button" class="btn btn-bot btn-lg" id="modal-play-bot-btn" ${botAvail.available ? '' : `disabled title="${escapeHtml(botAvail.reason)}"`}><span aria-hidden="true">🤖</span> vs Bot</button>`;
+    const vsBotLockIcon = !isSignedIn() && botAvail.available ? ' <span aria-hidden="true">🔒</span>' : '';
+    const vsBotBtn = `<button type="button" class="btn btn-bot btn-lg" id="modal-play-bot-btn" ${botAvail.available ? '' : `disabled title="${escapeHtml(botAvail.reason)}"`}><span aria-hidden="true">🤖</span> vs Bot${vsBotLockIcon}</button>`;
     $('setup-actions').innerHTML = `${primaryBtn}${vsBotBtn}`;
 
     $('modal-start-btn')?.addEventListener('click', () => {
@@ -2082,6 +2106,17 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
 
     $('modal-play-bot-btn')?.addEventListener('click', () => {
       if (!botAvail.available) return;
+      if (!requireSignIn('bot', () => {
+        $('modal-game-setup').classList.add('hidden');
+        const diff = getBotDifficulty();
+        createBotRoomWithGame(gameId, curSettings, diff, (newState) => {
+          socket.emit('game:start', { code: newState.code, token: state.token, gameId }, (res) => {
+            if (!res?.ok && res?.error) showToast(res.error);
+          });
+        });
+      })) {
+        return;
+      }
       audio.pop();
       $('modal-game-setup').classList.add('hidden');
       const diff = getBotDifficulty();

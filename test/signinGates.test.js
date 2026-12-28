@@ -230,3 +230,32 @@ test('guests can still send hub:reaction, voice:decline, and voice:leave', () =>
     ctx.cleanup();
   }
 });
+
+test('room:createBot and room:addBot reject guests with AUTH_REQUIRED and allow signed-in players', () => {
+  const ctx = setupRoom({ hostUid: null, guestUid: null });
+  try {
+    let createGuestRes = null;
+    ctx.s0.trigger('room:createBot', { name: 'Guest', avatar: '🦊', difficulty: 'medium' }, (res) => {
+      createGuestRes = res;
+    });
+    assert.equal(createGuestRes.ok, false);
+    assert.equal(createGuestRes.code, 'AUTH_REQUIRED');
+
+    let addBotGuestRes = null;
+    ctx.s0.trigger('room:addBot', { code: ctx.code, token: ctx.hostToken, difficulty: 'medium' }, (res) => {
+      addBotGuestRes = res;
+    });
+    assert.equal(addBotGuestRes.ok, false);
+    assert.equal(addBotGuestRes.code, 'AUTH_REQUIRED');
+
+    let createAuthedRes = null;
+    ctx.s0.trigger('room:createBot', { name: 'Signed', avatar: '🦊', uid: 'uid-signed', difficulty: 'medium' }, (res) => {
+      createAuthedRes = res;
+    });
+    assert.equal(createAuthedRes.ok, true);
+    assert.equal(createAuthedRes.state.isBotRoom, true);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
