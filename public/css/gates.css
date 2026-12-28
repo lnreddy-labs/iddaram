@@ -519,3 +519,233 @@ label.is-locked {
     transition: none !important;
   }
 }
+
+/* ---------- Phase 2: Custom Stakes Vault, Game Night Recap & Milestones ---------- */
+.stake-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.stake-input-row .input {
+  flex: 1;
+  min-width: 0;
+}
+.stake-save-btn {
+  min-height: 44px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.custom-stake-chips {
+  margin-top: 6px;
+}
+.custom-stake-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 6px;
+  background: var(--gold-soft);
+  border-color: color-mix(in srgb, var(--gold) 45%, var(--border));
+}
+.stake-chip-del {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.stake-chip-del:hover {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  color: var(--ink);
+}
+
+/* Game Night Recap Card */
+.recap-card {
+  max-width: 460px;
+}
+.recap-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.recap-hero {
+  text-align: center;
+  padding: 16px 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--p0-soft), var(--gold-soft));
+  border: 1px solid var(--border);
+}
+.recap-trophy {
+  font-size: 2.2rem;
+  line-height: 1.1;
+}
+.recap-winner-name {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 700;
+  margin-top: 4px;
+  color: var(--ink);
+}
+.recap-subtitle {
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+.recap-versus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+.recap-player {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  min-width: 0;
+}
+.recap-avatar {
+  font-size: 1.75rem;
+}
+.recap-player strong {
+  font-size: 0.88rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recap-score {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.recap-stake-box {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--gold-soft);
+  border: 1px solid color-mix(in srgb, var(--gold) 50%, var(--border));
+  text-align: center;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.recap-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+@media (min-width: 480px) {
+  .recap-actions {
+    flex-direction: row;
+  }
+  .recap-actions > * {
+    flex: 1;
+  }
+}
+.recap-wa-btn {
+  text-align: center;
+  justify-content: center;
+  text-decoration: none;
+  background: #1B8755;
+  border-color: #1B8755;
+  color: #FFFFFF;
+}
+.recap-wa-btn:hover {
+  background: #157347;
+  border-color: #157347;
+}
+.recap-guest-nudge {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+  flex-wrap: wrap;
+}
+
+/* Milestones & Streaks inside History modal */
+.milestones-section {
+  margin: 10px 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.milestones-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.milestones-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+.milestones-streak {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--p0-dark);
+}
+[data-mode="dark"] .milestones-streak {
+  color: var(--p0);
+}
+.milestones-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (min-width: 480px) {
+  .milestones-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.milestone-badge {
+  padding: 10px 8px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.62;
+}
+.milestone-badge.unlocked {
+  opacity: 1;
+  background: var(--gold-soft);
+  border-color: color-mix(in srgb, var(--gold) 45%, var(--border));
+}
+.milestone-icon {
+  font-size: 1.35rem;
+  line-height: 1.1;
+}
+.milestone-name {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+.milestone-prog {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}

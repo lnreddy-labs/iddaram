@@ -158,3 +158,89 @@ export function importHistoryJSON(text) {
   }
   return parsed.matches.length;
 }
+
+export const MAX_CUSTOM_STAKES = 12;
+
+export function normalizeCustomStake(raw) {
+  return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+export function addCustomStake(list, raw) {
+  const clean = normalizeCustomStake(raw);
+  const current = Array.isArray(list) ? list.filter((s) => typeof s === 'string' && s.trim()) : [];
+  if (!clean) return current;
+  const deduped = current.filter((s) => s.toLowerCase() !== clean.toLowerCase());
+  return [clean, ...deduped].slice(0, MAX_CUSTOM_STAKES);
+}
+
+export function removeCustomStake(list, stake) {
+  const target = normalizeCustomStake(stake).toLowerCase();
+  const current = Array.isArray(list) ? list : [];
+  return current.filter((s) => normalizeCustomStake(s).toLowerCase() !== target);
+}
+
+export function computeMilestones(matches) {
+  const list = Array.isArray(matches) ? matches : [];
+  const totalMatches = list.length;
+  let totalWins = 0;
+  let currentWinStreak = 0;
+  let bestWinStreak = 0;
+  let runningStreak = 0;
+  let streakOpen = true;
+  const gameCounts = new Map();
+  const friendKeys = new Set();
+
+  // Matches are newest-first
+  for (const m of list) {
+    if (m?.gameId) gameCounts.set(m.gameId, (gameCounts.get(m.gameId) || 0) + 1);
+    const fk = getOpponentKey(m);
+    if (fk) friendKeys.add(fk);
+
+    const hasSeat = m?.mySeat === 0 || m?.mySeat === 1;
+    const isTie = Boolean(m?.isTie) || (m?.winnerSeat !== 0 && m?.winnerSeat !== 1);
+    const won = hasSeat && !isTie && m.winnerSeat === m.mySeat;
+
+    if (won) {
+      totalWins += 1;
+      runningStreak += 1;
+      if (runningStreak > bestWinStreak) bestWinStreak = runningStreak;
+      if (streakOpen) currentWinStreak += 1;
+    } else {
+      runningStreak = 0;
+      streakOpen = false;
+    }
+  }
+
+  const distinctGames = gameCounts.size;
+  const distinctFriends = friendKeys.size;
+  let favoriteGameId = null;
+  let favoriteGameCount = 0;
+  for (const [gid, count] of gameCounts.entries()) {
+    if (count > favoriteGameCount) {
+      favoriteGameId = gid;
+      favoriteGameCount = count;
+    }
+  }
+
+  const badges = [
+    { id: 'first-match', icon: '🎉', title: 'First Match', desc: 'Play 1 match', current: totalMatches, target: 1, unlocked: totalMatches >= 1 },
+    { id: 'first-win', icon: '🏆', title: 'First Win', desc: 'Win 1 match', current: totalWins, target: 1, unlocked: totalWins >= 1 },
+    { id: 'hot-streak', icon: '🔥', title: 'Hot Streak', desc: '3 wins in a row', current: bestWinStreak, target: 3, unlocked: bestWinStreak >= 3 },
+    { id: 'on-a-roll', icon: '🎯', title: 'On a Roll', desc: 'Play 10 matches', current: totalMatches, target: 10, unlocked: totalMatches >= 10 },
+    { id: 'explorer', icon: '🧭', title: 'Explorer', desc: 'Try 5 different games', current: distinctGames, target: 5, unlocked: distinctGames >= 5 },
+    { id: 'social-spark', icon: '🤝', title: 'Social Spark', desc: 'Play 3 friends', current: distinctFriends, target: 3, unlocked: distinctFriends >= 3 },
+  ];
+
+  return {
+    totalMatches,
+    totalWins,
+    currentWinStreak,
+    bestWinStreak,
+    distinctGames,
+    distinctFriends,
+    favoriteGameId,
+    favoriteGameCount,
+    badges,
+  };
+}
+

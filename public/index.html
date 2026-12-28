@@ -640,16 +640,39 @@
       <p class="card-desc">Pick 2–7 games for a mini-tournament together.</p>
       <div class="field playlist-stake-field">
         <label for="playlist-stake">Playful Stake / Wager <span class="label-opt">(optional)</span></label>
-        <input id="playlist-stake" class="input" type="text" maxlength="80" placeholder="e.g. Loser makes chai ☕" autocomplete="off" />
+        <div class="stake-input-row">
+          <input id="playlist-stake" class="input" type="text" maxlength="80" placeholder="e.g. Loser makes chai ☕" autocomplete="off" />
+          <button type="button" class="btn btn-soft btn-sm stake-save-btn" id="save-stake-btn" title="Save to your Stakes Vault">+ Save</button>
+        </div>
         <div class="stake-chips" id="playlist-stake-chips">
           <button type="button" class="stake-chip" data-stake="Loser makes chai ☕">Loser makes chai ☕</button>
           <button type="button" class="stake-chip" data-stake="Winner picks movie 🎬">Winner picks movie 🎬</button>
           <button type="button" class="stake-chip" data-stake="Loser buys coffee 🧋">Loser buys coffee 🧋</button>
           <button type="button" class="stake-chip" data-stake="Bragging rights 🏆">Bragging rights 🏆</button>
         </div>
+        <div id="custom-stake-chips" class="stake-chips custom-stake-chips hidden" aria-label="Saved stakes"></div>
       </div>
       <div id="playlist-options" class="playlist-list"></div>
       <button type="button" class="btn btn-primary" style="width:100%;" id="playlist-start-btn">Start Playlist</button>
+    </div>
+  </div>
+
+  <!-- Modal: Game Night Recap Card -->
+  <div id="modal-night-recap" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="recap-title">
+    <div class="modal-card recap-card">
+      <div class="modal-head">
+        <h3 id="recap-title">🏆 Game Night Recap</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-night-recap" aria-label="Close recap">✕</button>
+      </div>
+      <div id="recap-body" class="recap-body"></div>
+      <div class="recap-actions">
+        <a id="recap-wa-btn" class="btn btn-primary recap-wa-btn" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+        <button type="button" class="btn btn-soft" id="recap-copy-btn">Copy recap</button>
+      </div>
+      <div id="recap-guest-nudge" class="recap-guest-nudge hidden">
+        <span>Want to save series streaks &amp; custom stakes?</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="recap-signin-btn">Continue with Google</button>
+      </div>
     </div>
   </div>
 
@@ -667,6 +690,7 @@
       <p id="history-source-note" class="card-desc" style="margin-bottom:10px;"></p>
       <div id="history-opponents" class="opponent-filter-strip hidden" role="tablist" aria-label="Filter by friend"></div>
       <div id="history-summary" class="stats-summary"></div>
+      <div id="history-milestones" class="milestones-section hidden" aria-label="Milestones and streaks"></div>
       <div id="history-list" style="max-height:240px;overflow-y:auto;margin-bottom:14px;"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-soft btn-sm" id="export-history-btn">Export JSON</button>

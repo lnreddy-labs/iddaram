@@ -13,6 +13,9 @@ import {
   extractOpponents,
   filterMatchesByOpponent,
   getOpponentKey,
+  addCustomStake,
+  removeCustomStake,
+  computeMilestones,
 } from './history.js';
 import {
   subscribeAuth,
@@ -270,9 +273,10 @@ function syncSignInLocks() {
     applyLockBadge(btn, locked && pal !== FREE_PALETTE);
   });
 
-  // Game Night host buttons
+  // Game Night host & custom stakes vault buttons
   applyLockBadge($('home-playlist-btn'), locked);
   applyLockBadge($('playlist-btn'), locked);
+  applyLockBadge($('save-stake-btn'), locked);
 
   // History export / import buttons
   applyLockBadge($('export-history-btn'), locked);
@@ -480,11 +484,65 @@ function renderVictoryOverlay() {
     socket.emit('game:lobby', { code: state.roomCode, token: state.token });
   });
   $('v-playlist-next')?.addEventListener('click', () => {
+    const snapPl = state.room?.playlist ? { ...state.room.playlist, scores: { ...(state.room.playlist.scores || {}) } } : null;
+    const snapPlayers = state.room?.players ? state.room.players.map((p) => ({ ...p })) : [];
+    const isFinal = snapPl && snapPl.currentIndex + 1 >= snapPl.totalGames;
     hideVictoryOverlay();
     socket.emit('playlist:next', { code: state.roomCode, token: state.token });
+    if (isFinal) openNightRecap(snapPl, snapPlayers);
   });
 
   overlay.classList.remove('hidden');
+}
+
+function openNightRecap(pl, players = []) {
+  const modal = $('modal-night-recap');
+  const body = $('recap-body');
+  if (!modal || !body || !pl) return;
+  const p0 = players.find((p) => p.seat === 0) || { name: 'Player 1', avatar: '🦊' };
+  const p1 = players.find((p) => p.seat === 1) || { name: 'Player 2', avatar: '🐼' };
+  const s0 = Number(pl.scores?.[0] ?? 0);
+  const s1 = Number(pl.scores?.[1] ?? 0);
+  const isTie = s0 === s1;
+  const winnerName = isTie ? "It's a tie!" : s0 > s1 ? `${p0.name} wins!` : `${p1.name} wins!`;
+  const stakeText = (pl.stake || '').trim();
+  const totalGames = pl.totalGames || 0;
+
+  body.innerHTML = `
+    <div class="recap-hero">
+      <div class="recap-trophy" aria-hidden="true">${isTie ? '🤝' : '🏆'}</div>
+      <div class="recap-winner-name">${escapeHtml(winnerName)}</div>
+      <div class="recap-subtitle">Game Night · ${totalGames} game${totalGames === 1 ? '' : 's'} played</div>
+    </div>
+    <div class="recap-versus">
+      <div class="recap-player">
+        <span class="recap-avatar" aria-hidden="true">${escapeHtml(p0.avatar || '🦊')}</span>
+        <strong>${escapeHtml(p0.name)}</strong>
+      </div>
+      <div class="recap-score">${s0} – ${s1}</div>
+      <div class="recap-player">
+        <span class="recap-avatar" aria-hidden="true">${escapeHtml(p1.avatar || '🐼')}</span>
+        <strong>${escapeHtml(p1.name)}</strong>
+      </div>
+    </div>
+    ${stakeText ? `<div class="recap-stake-box">🎲 Stake: ${escapeHtml(stakeText)}</div>` : ''}
+  `;
+
+  const shareLines = [
+    `🏆 Iddaram Game Night Recap (${totalGames} games)`,
+    `${p0.avatar || '🦊'} ${p0.name} ${s0} – ${s1} ${p1.name} ${p1.avatar || '🐼'}`,
+    isTie ? "Result: Dead even tie! 🤝" : `Champion: ${s0 > s1 ? p0.name : p1.name}! 🎉`,
+  ];
+  if (stakeText) shareLines.push(`Stake: ${stakeText}`);
+  shareLines.push(`Play together: ${window.location.origin}`);
+  const shareText = shareLines.join('\n');
+
+  const waBtn = $('recap-wa-btn');
+  if (waBtn) waBtn.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+  modal.dataset.recapText = shareText;
+  $('recap-guest-nudge')?.classList.toggle('hidden', isSignedIn());
+  modal.classList.remove('hidden');
+  celebrateConfetti(90);
 }
 
 function scheduleVictoryReveal() {
@@ -2154,7 +2212,11 @@ function renderResultBanner() {
   });
   $('playlist-next-btn')?.addEventListener('click', () => {
     audio.pop();
+    const snapPl = state.room?.playlist ? { ...state.room.playlist, scores: { ...(state.room.playlist.scores || {}) } } : null;
+    const snapPlayers = state.room?.players ? state.room.players.map((p) => ({ ...p })) : [];
+    const isFinal = snapPl && snapPl.currentIndex + 1 >= snapPl.totalGames;
     socket.emit('playlist:next', { code: state.roomCode, token: state.token });
+    if (isFinal) openNightRecap(snapPl, snapPlayers);
   });
 }
 
@@ -2637,6 +2699,35 @@ function renderHistoryView() {
       <div class="stat-tile"><strong>${stats.ties || 0}</strong><span>Ties</span></div>
       <div class="stat-tile"><strong>${players.length ? `${players[0][1]}` : '0'}</strong><span>${players.length ? escapeHtml(players[0][0]) : 'Top'}</span></div>
     `;
+  }
+
+  const milestonesEl = $('history-milestones');
+  if (milestonesEl) {
+    if (signedIn && allMatches.length) {
+      const ms = computeMilestones(allMatches);
+      milestonesEl.classList.remove('hidden');
+      milestonesEl.innerHTML = `
+        <div class="milestones-head">
+          <span class="milestones-title">Milestones &amp; Streaks</span>
+          <span class="milestones-streak">${ms.bestWinStreak ? `Best streak: ${ms.bestWinStreak} 🔥` : 'Start your streak'}</span>
+        </div>
+        <div class="milestones-grid">
+          ${ms.badges
+            .map(
+              (b) => `
+              <div class="milestone-badge${b.unlocked ? ' unlocked' : ''}" title="${escapeHtml(b.desc)}">
+                <span class="milestone-icon" aria-hidden="true">${b.icon}</span>
+                <span class="milestone-name">${escapeHtml(b.title)}</span>
+                <span class="milestone-prog">${b.unlocked ? 'Unlocked' : `${Math.min(b.current, b.target)}/${b.target}`}</span>
+              </div>`
+            )
+            .join('')}
+        </div>
+      `;
+    } else {
+      milestonesEl.classList.add('hidden');
+      milestonesEl.innerHTML = '';
+    }
   }
 
   const listEl = $('history-list');
@@ -3253,10 +3344,49 @@ function wireUI() {
     openGameSetupModal(state.wheelChosenGameId, 'lobby');
   });
 
-  // Playlist modal
+  // Playlist modal + Custom Stakes Vault
+  const renderCustomStakes = () => {
+    const wrap = $('custom-stake-chips');
+    if (!wrap) return;
+    const saved = isSignedIn() && Array.isArray(state.prefs.customStakes) ? state.prefs.customStakes : [];
+    if (!saved.length) {
+      wrap.classList.add('hidden');
+      wrap.innerHTML = '';
+      return;
+    }
+    const val = ($('playlist-stake')?.value || '').trim();
+    wrap.classList.remove('hidden');
+    wrap.innerHTML = saved
+      .map(
+        (s) => `
+        <span class="stake-chip custom-stake-chip${s === val ? ' active' : ''}" data-stake="${escapeHtml(s)}">
+          <button type="button" class="stake-chip-use" data-use-stake="${escapeHtml(s)}" style="border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer;">${escapeHtml(s)}</button>
+          <button type="button" class="stake-chip-del" data-del-stake="${escapeHtml(s)}" aria-label="Remove saved stake ${escapeHtml(s)}">✕</button>
+        </span>`
+      )
+      .join('');
+    wrap.querySelectorAll('[data-use-stake]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.click();
+        const input = $('playlist-stake');
+        if (!input) return;
+        input.value = input.value.trim() === btn.dataset.useStake ? '' : btn.dataset.useStake;
+        syncStakeChips();
+      });
+    });
+    wrap.querySelectorAll('[data-del-stake]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = removeCustomStake(state.prefs.customStakes, btn.dataset.delStake);
+        state.prefs = savePrefs({ customStakes: next });
+        renderCustomStakes();
+        audio.click();
+      });
+    });
+  };
   const syncStakeChips = () => {
     const val = ($('playlist-stake')?.value || '').trim();
-    document.querySelectorAll('#playlist-stake-chips .stake-chip').forEach((chip) => {
+    document.querySelectorAll('#playlist-stake-chips .stake-chip, #custom-stake-chips .custom-stake-chip').forEach((chip) => {
       chip.classList.toggle('active', chip.dataset.stake === val);
     });
   };
@@ -3269,6 +3399,38 @@ function wireUI() {
       input.value = input.value.trim() === chip.dataset.stake ? '' : chip.dataset.stake;
       syncStakeChips();
     });
+  });
+  $('save-stake-btn')?.addEventListener('click', () => {
+    const raw = ($('playlist-stake')?.value || '').trim();
+    if (!raw) {
+      $('playlist-stake')?.focus();
+      showToast('Type a playful stake first!');
+      return;
+    }
+    requireSignIn('stakes', () => {
+      const next = addCustomStake(state.prefs.customStakes, raw);
+      state.prefs = savePrefs({ customStakes: next });
+      renderCustomStakes();
+      syncStakeChips();
+      audio.pop();
+      showToast('Saved to your Stakes Vault!');
+    });
+  });
+
+  // Game Night Recap buttons
+  $('recap-copy-btn')?.addEventListener('click', async () => {
+    const text = $('modal-night-recap')?.dataset?.recapText || '';
+    if (!text) return;
+    if (await copyText(text)) {
+      showToast('Game Night recap copied!');
+      haptics(10);
+    } else {
+      showToast('Could not copy recap.');
+    }
+  });
+  $('recap-signin-btn')?.addEventListener('click', () => {
+    audio.click();
+    handleGoogleSignIn();
   });
 
   const openPlaylistModal = () => {
@@ -3295,7 +3457,9 @@ function wireUI() {
       });
     };
     render();
+    renderCustomStakes();
     syncStakeChips();
+    syncSignInLocks();
     $('modal-playlist').classList.remove('hidden');
   };
   $('playlist-btn').addEventListener('click', () => {

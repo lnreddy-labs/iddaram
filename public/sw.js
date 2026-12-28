@@ -1,8 +1,8 @@
 /* Iddaram Service Worker — Network-First Shell Cache (Safe for Socket.IO & Render Deploys) */
 
 const APP_VERSION = '__IDDARAM_VERSION__';
-// Bump SHELL_REV whenever the precache list changes (sign-in gates CSS in rev 4).
-const SHELL_REV = '4';
+// Bump SHELL_REV whenever the precache list changes (Phase 2 perks in rev 5).
+const SHELL_REV = '5';
 const CACHE_NAME = `iddaram-shell-${APP_VERSION}-r${SHELL_REV}`;
 const SHELL_ASSETS = [
   '/',
