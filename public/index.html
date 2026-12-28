@@ -20,6 +20,31 @@
   <link rel="stylesheet" href="/css/lobby.css" />
   <link rel="stylesheet" href="/css/gates.css" />
   <link rel="stylesheet" href="/css/bot.css" />
+  <style>
+    .home-footer {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 28px auto 8px;
+      padding: 14px 12px calc(18px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border);
+      color: var(--ink-soft);
+      font-size: 0.8rem;
+    }
+    .home-footer a {
+      color: var(--ink-muted);
+      text-decoration: none;
+      font-weight: 600;
+      padding: 4px 6px;
+      border-radius: 6px;
+    }
+    .home-footer a:hover {
+      color: var(--ink);
+      text-decoration: underline;
+    }
+  </style>
 </head>
 <body>
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
@@ -330,6 +355,14 @@
         </div>
 
         <div id="mood-rows-rest" class="mood-rows"></div>
+
+        <footer class="home-footer" aria-label="Legal and info">
+          <span>Iddaram · ఇద్దరం</span>
+          <span aria-hidden="true">·</span>
+          <a href="/privacy.html">Privacy</a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms.html">Terms</a>
+        </footer>
       </section>
 
       <!-- ROOM LOBBY VIEW -->
@@ -527,7 +560,7 @@
     </div>
     <div id="chat-list" class="chat-list"></div>
     <form id="chat-form" class="chat-form">
-      <input id="chat-input" class="input" type="text" maxlength="200" placeholder="Say something sweet…" />
+      <input id="chat-input" class="input" type="text" maxlength="200" placeholder="Say something nice…" />
       <button type="submit" class="btn btn-primary btn-sm">Send</button>
     </form>
     <div id="chat-signin-gate" class="chat-signin-gate hidden" role="region" aria-label="Sign in to chat">
@@ -771,6 +804,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/telemetry.js"></script>
   <script type="module" src="/js/app.js"></script>
   <script type="module" src="/js/pwa.js"></script>
 </body>

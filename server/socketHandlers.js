@@ -1,10 +1,34 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const { BotRegistry } = require('./botRegistry');
 const { BotRunner } = require('./botRunner');
 const { sanitizeUid } = require('./roomManager');
+const { createFirebaseTokenVerifier } = require('./authVerifier');
+const { createRateLimiter } = require('./rateLimit');
 
 const REACTION_WHITELIST = ['❤️', '😂', '🔥', '👏', '🎉', '🥺', '😜', '😮', '🏆', '☕', 'Your turn!', 'Nice move!', 'Ooh close!', 'Rematch!'];
+
+function loadDefaultProjectId() {
+  try {
+    const cfgPath = path.join(__dirname, '..', 'firebase-applet-config.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    return typeof cfg?.projectId === 'string' ? cfg.projectId.trim() : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function getSocketIp(socket) {
+  const xff = socket?.handshake?.headers?.['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    // Behind Cloud Run (single trusted proxy), the last entry is the proxy-appended client IP
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return socket?.handshake?.address || socket?.conn?.remoteAddress || 'unknown';
+}
 
 function attachSocketHandlers(io, rooms, store, options = {}) {
   const VOICE_DISCONNECT_GRACE_MS = 8000;
@@ -12,6 +36,40 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
   // Keyed by `${roomCode}:${seat}` so brief mobile reconnects don't kill live voice calls
   const voiceDisconnectTimers = new Map();
   const botRegistry = options.botRegistry || new BotRegistry();
+
+  const verifyIdToken = typeof options.verifyIdToken === 'function'
+    ? options.verifyIdToken
+    : createFirebaseTokenVerifier({ projectId: options.projectId || loadDefaultProjectId() });
+
+  const rlCfg = options.rateLimits || {};
+  const rateLimiters = {
+    roomCreateIp: createRateLimiter({ windowMs: 60_000, max: 10, ...(rlCfg.roomCreateIp || {}) }),
+    roomCreateSocket: createRateLimiter({ windowMs: 60_000, max: 6, ...(rlCfg.roomCreateSocket || {}) }),
+    roomJoinSocket: createRateLimiter({ windowMs: 60_000, max: 20, ...(rlCfg.roomJoinSocket || {}) }),
+    hubChatSocket: createRateLimiter({ windowMs: 60_000, max: 30, ...(rlCfg.hubChatSocket || {}) }),
+    hubReactionSocket: createRateLimiter({ windowMs: 60_000, max: 40, ...(rlCfg.hubReactionSocket || {}) }),
+    gameActionSocket: createRateLimiter({ windowMs: 60_000, max: 120, ...(rlCfg.gameActionSocket || {}) }),
+    voiceInviteSocket: createRateLimiter({ windowMs: 60_000, max: 10, ...(rlCfg.voiceInviteSocket || {}) }),
+    voicePcmSocket: createRateLimiter({ windowMs: 1_000, max: 40, ...(rlCfg.voicePcmSocket || {}) }),
+    authVerifySocket: createRateLimiter({ windowMs: 60_000, max: 30, ...(rlCfg.authVerifySocket || {}) }),
+  };
+
+  function destroyRateLimiters() {
+    for (const rl of Object.values(rateLimiters)) {
+      rl.destroy();
+    }
+  }
+
+  function clearSocketRateLimits(socketId) {
+    rateLimiters.roomCreateSocket.delete(socketId);
+    rateLimiters.roomJoinSocket.delete(socketId);
+    rateLimiters.hubChatSocket.delete(socketId);
+    rateLimiters.hubReactionSocket.delete(socketId);
+    rateLimiters.gameActionSocket.delete(socketId);
+    rateLimiters.voiceInviteSocket.delete(socketId);
+    rateLimiters.voicePcmSocket.delete(socketId);
+    rateLimiters.authVerifySocket.delete(socketId);
+  }
 
   function clearVoiceDisconnectTimer(code, seat) {
     const key = `${code}:${seat}`;
@@ -33,11 +91,35 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
     return Boolean(player && player.uid);
   }
 
-  function syncPlayerUid(player, rawUid) {
-    const cleaned = sanitizeUid(rawUid);
-    if (player && !isSignedIn(player) && cleaned) {
-      player.uid = cleaned;
+  async function verifyToken(rawToken) {
+    if (typeof rawToken !== 'string') return null;
+    const trimmed = rawToken.trim();
+    if (!trimmed) return null;
+    try {
+      const result = await verifyIdToken(trimmed);
+      if (!result || typeof result.uid !== 'string') return null;
+      return sanitizeUid(result.uid);
+    } catch (_) {
+      return null;
     }
+  }
+
+  function hasIdToken(payload) {
+    return Boolean(payload && typeof payload.idToken === 'string' && payload.idToken.trim());
+  }
+
+  // Derives verified UID strictly from idToken verification or prior socket verification.
+  // Never trusts bare unverified payload.uid.
+  async function resolveVerifiedUid(socket, payload) {
+    if (hasIdToken(payload)) {
+      const uid = await verifyToken(payload.idToken);
+      if (uid) {
+        socket.data.verifiedUid = uid;
+        return uid;
+      }
+      return null;
+    }
+    return socket.data.verifiedUid || null;
   }
 
   let botRunner = null;
@@ -111,17 +193,55 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
   if (timerInterval.unref) timerInterval.unref();
 
   io.on('connection', (socket) => {
-    socket.on('room:create', (payload = {}, cb) => {
+    if (!socket.data || typeof socket.data !== 'object') {
+      socket.data = {};
+    }
+    const clientIp = getSocketIp(socket);
+
+    socket.on('auth:verify', async (payload = {}, cb) => {
+      if (!rateLimiters.authVerifySocket.allow(socket.id)) {
+        return cb?.({ ok: false, error: 'Too many requests. Please slow down.', code: 'RATE_LIMITED' });
+      }
+      if (!hasIdToken(payload)) {
+        return cb?.({ ok: false, error: 'Sign-in token is required.', code: 'AUTH_REQUIRED' });
+      }
+      const uid = await verifyToken(payload.idToken);
+      if (!uid) {
+        return cb?.({ ok: false, error: 'Invalid or expired sign-in token.', code: 'AUTH_INVALID' });
+      }
+      socket.data.verifiedUid = uid;
+      if (payload.code && payload.token) {
+        const player = resolvePlayerByToken(payload.code, payload.token);
+        if (player) {
+          player.uid = uid;
+        }
+      }
+      return cb?.({ ok: true, uid });
+    });
+
+    socket.on('room:create', async (payload = {}, cb) => {
+      if (!rateLimiters.roomCreateSocket.allow(socket.id) || !rateLimiters.roomCreateIp.allow(clientIp)) {
+        if (typeof cb === 'function') {
+          cb({ ok: false, error: 'Too many rooms created. Please wait a moment.', code: 'RATE_LIMITED' });
+        }
+        return;
+      }
       try {
-        const { room, player } = rooms.createRoom({
+        const hostUid = await resolveVerifiedUid(socket, payload);
+        const res = rooms.createRoom({
           hostName: payload.name,
           hostAvatar: payload.avatar,
-          hostUid: payload.uid,
+          hostUid,
           coupleKey: payload.coupleKey,
           preferredGameId: payload.gameId,
           turnTimerSec: payload.turnTimerSec,
           socketId: socket.id,
         });
+        if (res.error) {
+          if (typeof cb === 'function') cb({ ok: false, error: res.error });
+          return;
+        }
+        const { room, player } = res;
         socket.join(room.code);
         if (typeof cb === 'function') {
           cb({ ok: true, token: player.token, state: serializeForSeat(room, player.seat) });
@@ -131,9 +251,16 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       }
     });
 
-    socket.on('room:createBot', (payload = {}, cb) => {
+    socket.on('room:createBot', async (payload = {}, cb) => {
+      if (!rateLimiters.roomCreateSocket.allow(socket.id) || !rateLimiters.roomCreateIp.allow(clientIp)) {
+        if (typeof cb === 'function') {
+          cb({ ok: false, error: 'Too many rooms created. Please wait a moment.', code: 'RATE_LIMITED' });
+        }
+        return;
+      }
       try {
-        if (!payload || typeof payload.uid !== 'string' || !payload.uid.trim()) {
+        const hostUid = await resolveVerifiedUid(socket, payload);
+        if (!hostUid) {
           if (typeof cb === 'function') {
             cb({ ok: false, error: 'Sign in with Google to play against Iddaram Bot.', code: 'AUTH_REQUIRED' });
           }
@@ -142,7 +269,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
         const res = rooms.createBotRoom({
           hostName: payload.name,
           hostAvatar: payload.avatar,
-          hostUid: payload.uid,
+          hostUid,
           coupleKey: payload.coupleKey,
           preferredGameId: payload.gameId,
           settings: payload.settings,
@@ -163,10 +290,13 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       }
     });
 
-    socket.on('room:addBot', (payload = {}, cb) => {
+    socket.on('room:addBot', async (payload = {}, cb) => {
       try {
         const player = resolvePlayerByToken(payload.code, payload.token);
-        syncPlayerUid(player, payload.uid);
+        const verifiedUid = await resolveVerifiedUid(socket, payload);
+        if (player && verifiedUid && !isSignedIn(player)) {
+          player.uid = verifiedUid;
+        }
         if (player && !isSignedIn(player)) {
           if (typeof cb === 'function') {
             cb({ ok: false, error: 'Sign in with Google to play against Iddaram Bot.', code: 'AUTH_REQUIRED' });
@@ -200,14 +330,25 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       cb?.({ ok: true });
     });
 
-    socket.on('room:join', (payload = {}, cb) => {
+    socket.on('room:join', async (payload = {}, cb) => {
+      if (!rateLimiters.roomJoinSocket.allow(socket.id)) {
+        if (typeof cb === 'function') {
+          cb({ ok: false, error: 'Too many requests. Please slow down.', code: 'RATE_LIMITED' });
+        }
+        return;
+      }
       try {
+        const clearUid = Boolean(payload.clearUid);
+        const prevPlayer = clearUid ? resolvePlayerByToken(payload.code, payload.token) : null;
+        const prevUid = prevPlayer?.uid || null;
+        const verifiedUid = clearUid ? null : await resolveVerifiedUid(socket, payload);
+
         const result = rooms.joinRoom({
           code: payload.code,
           name: payload.name,
           avatar: payload.avatar,
-          uid: payload.uid,
-          clearUid: Boolean(payload.clearUid),
+          uid: verifiedUid,
+          clearUid,
           token: payload.token,
           socketId: socket.id,
         });
@@ -216,6 +357,9 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
           return;
         }
         const { room, player, reconnected, joinedNow, silentSync } = result;
+        if (clearUid && (!prevUid || socket.data.verifiedUid === prevUid)) {
+          socket.data.verifiedUid = null;
+        }
         clearVoiceDisconnectTimer(room.code, player.seat);
         socket.join(room.code);
         if (typeof cb === 'function') {
@@ -275,6 +419,9 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
     });
 
     socket.on('game:action', (payload = {}, cb) => {
+      if (!rateLimiters.gameActionSocket.allow(socket.id)) {
+        return cb?.({ ok: false, error: 'Too many moves too quickly. Please slow down.', code: 'RATE_LIMITED' });
+      }
       const res = rooms.handleGameAction(payload.code, payload.token, payload.action, payload.payload);
       if (res.error) return cb?.({ ok: false, error: res.error });
       if (res.finished && res.result) {
@@ -336,22 +483,29 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       cb?.({ ok: true, accepted: res.accepted });
     });
 
-    socket.on('playlist:start', (payload = {}, cb) => {
-      const player = resolvePlayerByToken(payload.code, payload.token);
-      syncPlayerUid(player, payload.uid);
-      if (player && !isSignedIn(player)) {
-        return cb?.({ ok: false, error: 'Sign in with Google to host a Game Night.', code: 'AUTH_REQUIRED' });
+    socket.on('playlist:start', async (payload = {}, cb) => {
+      try {
+        const player = resolvePlayerByToken(payload.code, payload.token);
+        const verifiedUid = await resolveVerifiedUid(socket, payload);
+        if (player && verifiedUid && !isSignedIn(player)) {
+          player.uid = verifiedUid;
+        }
+        if (player && !isSignedIn(player)) {
+          return cb?.({ ok: false, error: 'Sign in with Google to host a Game Night.', code: 'AUTH_REQUIRED' });
+        }
+        const res = rooms.startPlaylist(payload.code, payload.token, payload.gameIds, payload.stake);
+        if (res.error) return cb?.({ ok: false, error: res.error });
+        botRunner.cancel(res.room.code);
+        botRunner.scheduleIfBotTurn(res.room);
+        emitRoomState(res.room, 'game:started', {
+          gameId: res.gameId,
+          roundNumber: res.roundNumber,
+          starterSeat: res.starterSeat,
+        });
+        cb?.({ ok: true });
+      } catch (err) {
+        cb?.({ ok: false, error: 'Could not start playlist.' });
       }
-      const res = rooms.startPlaylist(payload.code, payload.token, payload.gameIds, payload.stake);
-      if (res.error) return cb?.({ ok: false, error: res.error });
-      botRunner.cancel(res.room.code);
-      botRunner.scheduleIfBotTurn(res.room);
-      emitRoomState(res.room, 'game:started', {
-        gameId: res.gameId,
-        roundNumber: res.roundNumber,
-        starterSeat: res.starterSeat,
-      });
-      cb?.({ ok: true });
     });
 
     socket.on('playlist:next', (payload = {}, cb) => {
@@ -396,6 +550,9 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
     });
 
     socket.on('hub:reaction', (payload = {}, cb) => {
+      if (!rateLimiters.hubReactionSocket.allow(socket.id)) {
+        return cb?.({ ok: false, code: 'RATE_LIMITED' });
+      }
       const ref = rooms.findBySocket(socket.id);
       if (!ref || ref.room.code !== String(payload.code || '').toUpperCase()) {
         return cb?.({ ok: false });
@@ -411,16 +568,26 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       cb?.({ ok: true });
     });
 
-    socket.on('hub:chat', (payload = {}, cb) => {
-      const player = resolvePlayerByToken(payload.code, payload.token);
-      syncPlayerUid(player, payload.uid);
-      if (player && !isSignedIn(player)) {
-        return cb?.({ ok: false, error: 'Sign in with Google to send messages.', code: 'AUTH_REQUIRED' });
+    socket.on('hub:chat', async (payload = {}, cb) => {
+      if (!rateLimiters.hubChatSocket.allow(socket.id)) {
+        return cb?.({ ok: false, error: 'Slow down a little!', code: 'RATE_LIMITED' });
       }
-      const res = rooms.addChatMessage(payload.code, payload.token, payload.text);
-      if (res.error) return cb?.({ ok: false, error: res.error });
-      io.to(res.room.code).emit('hub:chat', { message: res.message });
-      cb?.({ ok: true });
+      try {
+        const player = resolvePlayerByToken(payload.code, payload.token);
+        const verifiedUid = await resolveVerifiedUid(socket, payload);
+        if (player && verifiedUid && !isSignedIn(player)) {
+          player.uid = verifiedUid;
+        }
+        if (player && !isSignedIn(player)) {
+          return cb?.({ ok: false, error: 'Sign in with Google to send messages.', code: 'AUTH_REQUIRED' });
+        }
+        const res = rooms.addChatMessage(payload.code, payload.token, payload.text);
+        if (res.error) return cb?.({ ok: false, error: res.error });
+        io.to(res.room.code).emit('hub:chat', { message: res.message });
+        cb?.({ ok: true });
+      } catch (err) {
+        cb?.({ ok: false, error: 'Could not send message.' });
+      }
     });
 
     // WebRTC peer-to-peer live voice chat signaling + cross-network PCM relay (room-scoped)
@@ -447,14 +614,31 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       return ref;
     };
 
-    const requireVoiceAuth = (payload, cb) => {
+    const requireVoiceAuth = async (payload, cb) => {
       const ref = resolveVoiceRef(payload, { bindSocket: false });
-      if (ref) syncPlayerUid(ref.player, payload?.uid);
-      if (!ref || !isSignedIn(ref.player)) {
+      if (!ref) {
         cb?.({ ok: false, error: 'Sign in with Google to use live voice.', code: 'AUTH_REQUIRED' });
         return false;
       }
-      return true;
+      if (isSignedIn(ref.player)) {
+        return true;
+      }
+      if (hasIdToken(payload)) {
+        const uid = await verifyToken(payload.idToken);
+        if (uid) {
+          socket.data.verifiedUid = uid;
+          ref.player.uid = uid;
+          return true;
+        }
+        cb?.({ ok: false, error: 'Sign in with Google to use live voice.', code: 'AUTH_REQUIRED' });
+        return false;
+      }
+      if (socket.data.verifiedUid) {
+        ref.player.uid = socket.data.verifiedUid;
+        return true;
+      }
+      cb?.({ ok: false, error: 'Sign in with Google to use live voice.', code: 'AUTH_REQUIRED' });
+      return false;
     };
 
     const relayVoice = (eventName, payload = {}, { volatile = false } = {}) => {
@@ -464,7 +648,8 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       if (!partner) return false;
       const target = io.sockets.sockets.get(partner.socketId);
       if (!target) return false;
-      const { code: _c, token: _t, uid: _u, ...clean } = payload;
+      // Never forward room credentials or auth tokens to partners
+      const { code: _c, token: _t, uid: _u, idToken: _it, ...clean } = payload;
       const emitter = volatile ? target.volatile : target;
       emitter.emit(eventName, {
         ...clean,
@@ -475,13 +660,16 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       return true;
     };
 
-    socket.on('voice:invite', (payload = {}, cb) => {
-      if (!requireVoiceAuth(payload, cb)) return;
+    socket.on('voice:invite', async (payload = {}, cb) => {
+      if (!rateLimiters.voiceInviteSocket.allow(socket.id)) {
+        return cb?.({ ok: false, error: 'Too many call invites. Please wait a moment.', code: 'RATE_LIMITED' });
+      }
+      if (!(await requireVoiceAuth(payload, cb))) return;
       const ok = relayVoice('voice:invite', payload);
       cb?.({ ok });
     });
-    socket.on('voice:accept', (payload = {}, cb) => {
-      if (!requireVoiceAuth(payload, cb)) return;
+    socket.on('voice:accept', async (payload = {}, cb) => {
+      if (!(await requireVoiceAuth(payload, cb))) return;
       const ok = relayVoice('voice:accept', payload);
       cb?.({ ok });
     });
@@ -489,18 +677,18 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       const ok = relayVoice('voice:decline', payload);
       cb?.({ ok });
     });
-    socket.on('voice:offer', (payload = {}, cb) => {
-      if (!requireVoiceAuth(payload, cb)) return;
+    socket.on('voice:offer', async (payload = {}, cb) => {
+      if (!(await requireVoiceAuth(payload, cb))) return;
       if (!payload || !payload.sdp) return;
       relayVoice('voice:offer', payload);
     });
-    socket.on('voice:answer', (payload = {}, cb) => {
-      if (!requireVoiceAuth(payload, cb)) return;
+    socket.on('voice:answer', async (payload = {}, cb) => {
+      if (!(await requireVoiceAuth(payload, cb))) return;
       if (!payload || !payload.sdp) return;
       relayVoice('voice:answer', payload);
     });
-    socket.on('voice:ice', (payload = {}, cb) => {
-      if (!requireVoiceAuth(payload, cb)) return;
+    socket.on('voice:ice', async (payload = {}, cb) => {
+      if (!(await requireVoiceAuth(payload, cb))) return;
       if (!payload || !payload.candidate) return;
       relayVoice('voice:ice', payload);
     });
@@ -511,8 +699,8 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       relayVoice('voice:leave', payload);
     });
     // Universal cross-network live audio relay fallback (binary Int16 PCM chunks, room-scoped)
-    socket.on('voice:relayStart', (payload = {}, cb) => {
-      if (!requireVoiceAuth(payload, cb)) return;
+    socket.on('voice:relayStart', async (payload = {}, cb) => {
+      if (!(await requireVoiceAuth(payload, cb))) return;
       relayVoice('voice:relayStart', {
         code: payload.code,
         token: payload.token,
@@ -520,20 +708,39 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
       });
     });
     socket.on('voice:pcm', (payload = {}, cb) => {
-      if (!requireVoiceAuth(payload, cb)) return;
-      if (!payload || !payload.pcm) return;
-      const byteLen = payload.pcm.byteLength ?? payload.pcm.length ?? 0;
-      if (byteLen < 2 || byteLen > MAX_VOICE_PCM_BYTES) return;
-      relayVoice(
-        'voice:pcm',
-        {
-          code: payload.code,
-          token: payload.token,
-          pcm: payload.pcm,
-          sampleRate: Number(payload.sampleRate) || 16000,
-        },
-        { volatile: true }
-      );
+      if (!rateLimiters.voicePcmSocket.allow(socket.id)) return;
+      const ref = resolveVoiceRef(payload, { bindSocket: false });
+      const emitPcm = () => {
+        if (!payload || !payload.pcm) return;
+        const byteLen = payload.pcm.byteLength ?? payload.pcm.length ?? 0;
+        if (byteLen < 2 || byteLen > MAX_VOICE_PCM_BYTES) return;
+        relayVoice(
+          'voice:pcm',
+          {
+            code: payload.code,
+            token: payload.token,
+            pcm: payload.pcm,
+            sampleRate: Number(payload.sampleRate) || 16000,
+          },
+          { volatile: true }
+        );
+      };
+      // Hot path: synchronous once player or socket is already verified (no async verify per chunk)
+      if (ref && (isSignedIn(ref.player) || socket.data.verifiedUid)) {
+        if (!isSignedIn(ref.player) && socket.data.verifiedUid) {
+          ref.player.uid = socket.data.verifiedUid;
+        }
+        emitPcm();
+        return;
+      }
+      // Fallback: only verify asynchronously when unverified AND an idToken is supplied
+      if (ref && hasIdToken(payload)) {
+        requireVoiceAuth(payload, cb).then((ok) => {
+          if (ok) emitPcm();
+        });
+        return;
+      }
+      cb?.({ ok: false, error: 'Sign in with Google to use live voice.', code: 'AUTH_REQUIRED' });
     });
 
     socket.on('room:leave', (payload = {}, cb) => {
@@ -560,6 +767,7 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
     });
 
     socket.on('disconnect', () => {
+      clearSocketRateLimits(socket.id);
       const info = rooms.disconnectSocket(socket.id);
       if (info) {
         const roomCode = info.room.code;
@@ -601,7 +809,14 @@ function attachSocketHandlers(io, rooms, store, options = {}) {
     });
   });
 
-  return { emitRoomState, timerInterval, voiceDisconnectTimers, botRunner };
+  return {
+    emitRoomState,
+    timerInterval,
+    voiceDisconnectTimers,
+    botRunner,
+    rateLimiters,
+    destroyRateLimiters,
+  };
 }
 
 module.exports = { attachSocketHandlers, REACTION_WHITELIST };

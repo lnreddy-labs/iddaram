@@ -353,15 +353,21 @@ test('socketHandlers wires room:createBot, room:addBot, room:setBotDifficulty, a
 
   const rooms = new HubRoomManager(registry);
   const io = createMockIo();
-  const { timerInterval, botRunner } = attachSocketHandlers(io, rooms, mockStore, { botRegistry });
+  const mockTokens = new Map([
+    ['tok-hari', { uid: 'uid-hari' }],
+    ['tok-priya', { uid: 'uid-priya' }],
+  ]);
+  const { timerInterval, botRunner, destroyRateLimiters } = attachSocketHandlers(io, rooms, mockStore, {
+    botRegistry,
+    verifyIdToken: async (tok) => mockTokens.get(tok) || null,
+  });
 
   try {
     const s0 = io.connect('s0');
 
     // room:createBot
-    let createCb = null;
-    s0.trigger('room:createBot', { name: 'Hari', avatar: '🦊', uid: 'uid-hari', gameId: 'mock', difficulty: 'easy', settings: { target: 2 } }, (res) => {
-      createCb = res;
+    const createCb = await new Promise((resolve) => {
+      s0.trigger('room:createBot', { name: 'Hari', avatar: '🦊', idToken: 'tok-hari', gameId: 'mock', difficulty: 'easy', settings: { target: 2 } }, resolve);
     });
     assert.equal(createCb.ok, true);
     assert.equal(createCb.state.isBotRoom, true);
@@ -412,11 +418,11 @@ test('socketHandlers wires room:createBot, room:addBot, room:setBotDifficulty, a
 
     // room:addBot converts a normal room
     const s1 = io.connect('s1');
-    let normalCreate = null;
-    s1.trigger('room:create', { name: 'Priya', uid: 'uid-priya' }, (res) => { normalCreate = res; });
-    let addBotCb = null;
-    s1.trigger('room:addBot', { code: normalCreate.state.code, token: normalCreate.token, difficulty: 'medium' }, (res) => {
-      addBotCb = res;
+    const normalCreate = await new Promise((resolve) => {
+      s1.trigger('room:create', { name: 'Priya', idToken: 'tok-priya' }, resolve);
+    });
+    const addBotCb = await new Promise((resolve) => {
+      s1.trigger('room:addBot', { code: normalCreate.state.code, token: normalCreate.token, difficulty: 'medium' }, resolve);
     });
     assert.equal(addBotCb.ok, true);
     assert.equal(addBotCb.state.isBotRoom, true);
@@ -430,6 +436,7 @@ test('socketHandlers wires room:createBot, room:addBot, room:setBotDifficulty, a
     assert.equal(botRunner.isBotThinking(code), false);
   } finally {
     botRunner.cancelAll();
+    destroyRateLimiters();
     clearInterval(timerInterval);
   }
 });

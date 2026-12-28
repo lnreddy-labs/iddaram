@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en" data-palette="coral-teal" data-mode="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Privacy Policy — Iddaram</title>
+  <meta name="description" content="How Iddaram handles local browser storage, optional Google Sign-In, live voice chat, and privacy-friendly telemetry." />
+  <meta name="theme-color" content="#E05A47" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="preload" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/css/fonts.css" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23E05A47'/%3E%3Ccircle cx='24' cy='32' r='10' fill='%23FAF7F2'/%3E%3Ccircle cx='40' cy='32' r='10' fill='%23F6C96E'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/hub.css" />
+  <script>
+    (function () {
+      try {
+        var prefs = JSON.parse(localStorage.getItem('iddaram_prefs') || '{}') || {};
+        var palettes = ['coral-teal', 'rose-gold', 'lavender-sage', 'sunset-ocean'];
+        if (palettes.indexOf(prefs.palette) !== -1) {
+          document.documentElement.setAttribute('data-palette', prefs.palette);
+        }
+        if (prefs.mode === 'dark' || prefs.mode === 'light') {
+          document.documentElement.setAttribute('data-mode', prefs.mode);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.setAttribute('data-mode', 'dark');
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <style>
+    .legal-shell {
+      max-width: 780px;
+      padding-bottom: 56px;
+      gap: 20px;
+    }
+    .legal-topbar a.brand,
+    .legal-back,
+    .legal-nav a {
+      text-decoration: none;
+    }
+    .legal-back {
+      min-height: 38px;
+      padding: 0 14px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+    }
+    .legal-card {
+      padding: clamp(22px, 4vw, 36px);
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    .legal-header {
+      border-bottom: 1.5px solid var(--border);
+      padding-bottom: 18px;
+    }
+    .legal-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--p1-soft);
+      border: 1px solid var(--p1-ring);
+      color: var(--p1-dark);
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    [data-mode="dark"] .legal-eyebrow {
+      color: #8BE0D8;
+    }
+    .legal-header h1 {
+      font-family: var(--font-display);
+      font-size: clamp(1.85rem, 4.5vw, 2.5rem);
+      line-height: 1.1;
+      letter-spacing: -0.025em;
+      margin: 12px 0 8px;
+    }
+    .legal-updated {
+      margin: 0;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--ink-soft);
+    }
+    .legal-intro {
+      margin: 12px 0 0;
+      font-size: 0.98rem;
+      line-height: 1.62;
+      color: var(--ink-muted);
+    }
+    .legal-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .legal-section h2 {
+      font-family: var(--font-display);
+      font-size: 1.24rem;
+      line-height: 1.25;
+      margin: 0;
+      color: var(--ink);
+    }
+    .legal-section p,
+    .legal-section li {
+      margin: 0;
+      font-size: 0.95rem;
+      line-height: 1.65;
+      color: var(--ink-muted);
+    }
+    .legal-section ul {
+      margin: 2px 0 0;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .legal-section code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.84em;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+    .legal-link {
+      color: var(--p0-dark);
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    [data-mode="dark"] .legal-link {
+      color: #FF9C8B;
+    }
+    .legal-highlight {
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--surface-soft);
+      border: 1.5px solid var(--border);
+      font-size: 0.92rem;
+      line-height: 1.55;
+      color: var(--ink-muted);
+    }
+    .legal-highlight strong {
+      color: var(--ink);
+    }
+    .legal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-top: 18px;
+      border-top: 1.5px solid var(--border);
+    }
+    .legal-nav {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .legal-footer-note {
+      font-size: 0.82rem;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+    @media (max-width: 520px) {
+      .legal-shell {
+        padding: 12px 14px 40px;
+      }
+      .legal-footer {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell legal-shell">
+    <header class="topbar legal-topbar">
+      <a href="/" class="brand" aria-label="Iddaram Home">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-mark-dots"><i></i><i></i></span>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Iddaram</span>
+          <span class="brand-sub">ఇద్దరం · for two</span>
+        </span>
+      </a>
+      <a href="/" class="icon-btn legal-back">← Back to Iddaram</a>
+    </header>
+
+    <main class="card legal-card">
+      <div class="legal-header">
+        <span class="legal-eyebrow">Privacy Policy</span>
+        <h1>Privacy built for two</h1>
+        <p class="legal-updated">Last updated: December 28, 2026</p>
+        <p class="legal-intro">
+          Iddaram is designed for private, cozy two-player games with friends, couples, and family.
+          We collect only what is needed to run your games, keep optional account sync working, and
+          spot bugs — never to sell data or show ads.
+        </p>
+      </div>
+
+      <section class="legal-section">
+        <h2>1. Local browser storage</h2>
+        <p>You can play right away without an account. Your browser stores a small amount of data locally on your device:</p>
+        <ul>
+          <li><strong>Preferences</strong> (<code>iddaram_prefs</code>): your nickname, avatar, color palette, light/dark mode, sound toggle, and favorite games.</li>
+          <li><strong>Local match history</strong> (<code>iddaram_local_history</code>): recent match results (up to 200 entries) so your stats stay handy on your device.</li>
+          <li><strong>Room reconnect token</strong> (<code>sessionStorage</code>): a temporary per-tab token so refreshing the page rejoins your seat without mixing two tabs in the same browser.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>2. Optional Google Sign-In &amp; Cloud SQL sync</h2>
+        <p>
+          Signing in with Google is completely optional. If you choose to sign in, Iddaram uses
+          <strong>Firebase Authentication</strong> to verify your identity. Your Firebase ID token is
+          verified server-side before unlocking account-protected room features (such as voice chat,
+          in-room mini chat, bot play, and playlists).
+        </p>
+        <p>
+          When signed in, your profile (display name, avatar, theme palette, light/dark mode, and
+          favorites) and match history are synced to <strong>Cloud SQL (PostgreSQL via Firebase SQL Connect)</strong>.
+          Access is protected by PostgreSQL Row-Level Security (<code>auth.uid()</code>), so each
+          signed-in user can only read or modify their own data.
+        </p>
+      </section>
+
+      <section class="legal-section">
+        <h2>3. Microphone &amp; live voice chat</h2>
+        <p>
+          Voice chat only activates when you start or accept a call and grant microphone permission
+          in your browser. Iddaram first attempts a direct peer-to-peer <strong>WebRTC</strong>
+          connection. If your network blocks direct connections, audio automatically falls back to
+          a <strong>transient encrypted relay</strong> over HTTPS/WSS so both players can stay
+          connected.
+        </p>
+        <div class="legal-highlight">
+          <strong>Never recorded:</strong> Live voice audio is passed through in real time only.
+          Iddaram never records, saves, transcribes, or analyzes your calls.
+        </div>
+      </section>
+
+      <section class="legal-section">
+        <h2>4. Active rooms &amp; mini chat</h2>
+        <p>
+          Active game rooms — including room codes, session nicknames/avatars, game moves, scores,
+          and mini chat messages — live only in temporary server memory while the room is open.
+          They are cleared when players leave or the room expires, and chat messages are not
+          written to our database.
+        </p>
+      </section>
+
+      <section class="legal-section">
+        <h2>5. Privacy-friendly telemetry &amp; error reports</h2>
+        <p>
+          To understand basic game flow and fix bugs, Iddaram sends lightweight first-party events
+          to <code>/api/telemetry</code> (such as page views, room creation, invite shares, game
+          starts/finishes, and capped client error reports with filename basename and line/column
+          numbers).
+        </p>
+        <ul>
+          <li><strong>No ads</strong> and <strong>no third-party analytics trackers</strong>.</li>
+          <li><strong>No PII or secrets</strong>: query strings, room codes, invite links, auth tokens, email addresses, and chat messages are stripped before sending and filtered again on the server.</li>
+          <li>Error reports are deduplicated and capped at 10 per page load.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>6. Your controls &amp; data deletion</h2>
+        <p>
+          You can clear local preferences and match history at any time by clearing your browser's
+          site data for Iddaram. When signed in, you can sign out or export your match history from
+          the app's Account and Stats menus.
+        </p>
+        <p>
+          To request deletion of your synced Google account profile and Cloud SQL match history,
+          please open a request on the
+          <a class="legal-link" href="https://github.com/lnreddy-labs/iddaram/issues" target="_blank" rel="noopener noreferrer">Iddaram GitHub repository</a>
+          (do not post personal tokens or private room links in public issues).
+        </p>
+      </section>
+
+      <footer class="legal-footer">
+        <nav class="legal-nav" aria-label="Page navigation">
+          <a href="/" class="btn btn-soft btn-sm">← Back to Iddaram</a>
+          <a href="/terms.html" class="btn btn-ghost btn-sm">Terms of Use</a>
+        </nav>
+        <span class="legal-footer-note">Iddaram · ఇద్దరం</span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

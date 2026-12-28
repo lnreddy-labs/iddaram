@@ -1,19 +1,19 @@
 # Iddaram (ఇద్దరం)
 
-A cozy, real-time two-player online couple games hub built with **Node.js, Express 5, and Socket.IO 4**.
+A cozy, real-time two-player online games hub for **friends, couples, and family** — built with **Node.js, Express 5, and Socket.IO 4**.
 
-Share **one room link** with your partner and hop seamlessly between 18 games — complete with a live session scoreboard, **live WebRTC voice chat**, emoji reactions, mini chat, Spin the Wheel picker, Game Night playlists, Cozy Night dark mode, installable **PWA** support (iOS & Android Home Screen), and optional free-tier PostgreSQL history sync.
+Share **one room link** with someone you want to play with and hop seamlessly between 18 games — complete with a live session scoreboard, **live WebRTC voice chat**, emoji reactions, mini chat, Spin the Wheel picker, Game Night playlists, Cozy Night dark mode, installable **PWA** support (iOS & Android Home Screen), and optional free-tier PostgreSQL history sync.
 
 Your standalone [`duo-bingo`](../bingo) repository stays completely untouched.
 
 ## Games Included (18)
 
-- **Duo Bingo** — 5×5 and 9×9 grids, auto-cross on both boards, hidden partner grid, Double BINGO tie detection, and side-by-side end reveal.
+- **Duo Bingo** — 5×5 and 9×9 grids, auto-cross on both boards, hidden opponent grid, Double BINGO tie detection, and side-by-side end reveal.
 - **Tic-Tac-Toe** — Classic 3×3 plus strategic **Ultimate 9-Board** mode.
 - **Connect Four** — Classic 7×6 drop physics plus **PopOut Twist**.
 - **Dots & Boxes** — 3×3 to 6×6 grids with extra-turn chain reactions.
 - **Battleship** — 8×8 quick or 10×10 classic naval duel with manual/random fleet setup and hit/sunk feedback.
-- **Word Duel (Wordle 1v1)** — Simultaneous race mode with spoiler-free partner progress, plus **Custom Secret Word** mode.
+- **Word Duel (Wordle 1v1)** — Simultaneous race mode with spoiler-free opponent progress, plus **Custom Secret Word** mode.
 - **Rock Paper Scissors** — Classic & **Lizard · Spock**, Best of 3 / 5 / 7 simultaneous reveal.
 - **SOS** — 5×5 to 7×7 grid with diagonal/orthogonal combo detection and bonus turns.
 - **Chess** — Full legal moves, castling, en passant, promotion picker, check/checkmate/stalemate, undo & resign.
@@ -22,9 +22,9 @@ Your standalone [`duo-bingo`](../bingo) repository stays completely untouched.
 - **Mancala (Kalah)** — Wooden board with free-turn landings, opposite-pit captures & sowing animations.
 - **Ludo (2-Player)** — Quick 2-token & Classic 4-token cross board with captures, safe stars & bonus rolls.
 - **Snakes & Ladders** — Illustrated 10×10 serpentine board with wooden ladders, curvy snakes & dice roll FX.
-- **Sketch & Guess** — Take turns drawing secret words on a live shared canvas while your partner races to guess (especially fun with live voice chat!).
+- **Sketch & Guess** — Take turns drawing secret words on a live shared canvas while the other player races to guess (especially fun with live voice chat!).
 - **Memory Match** — Cozy card-flipping pairs duel with combo streaks and customizable grid sizes.
-- **Couple Trivia** — Fast-paced head-to-head trivia and couple prompts across curated categories.
+- **Couple Trivia** — Fast-paced head-to-head trivia and fun prompts across curated categories.
 - **Air Hockey** — 2D tabletop flick arcade duel with glowing rails, wall bank shots, optional pinball bumpers, and crisp 60fps physics replays.
 
 ## Run Locally
@@ -52,3 +52,8 @@ Iddaram uses **Firebase Auth (Google Sign-In)** and **Cloud SQL PostgreSQL via F
 ## Deploying to Google Cloud
 
 Iddaram deploys directly to **Google Cloud Run** from source (`--no-build` with Node.js 22). See [DEPLOYMENT.md](./DEPLOYMENT.md) for Cloud Run deploy commands, Firebase Auth domain setup, and Cloud SQL migration steps.
+
+### Capacity & Security Notes
+
+- **Single-instance state (`--max=1`)**: Active rooms, WebRTC signaling, and voice relay state live in server memory, so Cloud Run should stay pinned to `--max=1` unless backed by shared state / sticky routing.
+- **Hardening**: Signed-in socket features (voice, chat, bots, playlists) verify Firebase Auth ID tokens server-side (`auth:verify` / `idToken`), room and telemetry endpoints are rate-limited, telemetry is strictly allowlisted without PII or query strings, and security headers allow same-origin `/__/auth` (`X-Frame-Options: SAMEORIGIN`).

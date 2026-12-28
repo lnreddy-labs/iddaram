@@ -7,6 +7,7 @@ import {
   getRedirectResult,
   signOut,
   onAuthStateChanged,
+  onIdTokenChanged,
 } from 'firebase/auth';
 import { getSql } from 'firebase/sql';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -95,6 +96,33 @@ export function subscribeAuth(callback) {
   return onAuthStateChanged(auth, callback);
 }
 
+export function subscribeIdToken(callback) {
+  return onIdTokenChanged(auth, async (user) => {
+    if (!user) {
+      callback({ user: null, idToken: null });
+      return;
+    }
+    let idToken = null;
+    try {
+      idToken = await user.getIdToken();
+    } catch (err) {
+      console.warn('[auth] getIdToken failed:', err?.code || err?.message);
+    }
+    callback({ user, idToken });
+  });
+}
+
+export async function getFreshIdToken(forceRefresh = false) {
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    return await user.getIdToken(Boolean(forceRefresh));
+  } catch (err) {
+    console.warn('[auth] getFreshIdToken failed:', err?.code || err?.message);
+    return null;
+  }
+}
+
 export async function signInWithGoogle() {
   if (normalizeLocalhost()) {
     return { ok: false, redirected: true };
@@ -167,8 +195,9 @@ export async function saveCloudProfile(prefs) {
   const user = auth.currentUser;
   if (!user) return { ok: false, reason: 'unauthenticated' };
 
+  // Omit user_id so PostgREST uses DEFAULT auth.uid() on insert and doesn't emit
+  // DO UPDATE SET "user_id" = EXCLUDED."user_id" (which fails least-privilege grants).
   const payload = {
-    user_id: user.uid,
     display_name: String(prefs.name || user.displayName || '').trim().slice(0, 40),
     avatar: String(prefs.avatar || '🦊').trim().slice(0, 16),
     palette: String(prefs.palette || 'coral-teal').trim().slice(0, 32),

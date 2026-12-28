@@ -7,6 +7,18 @@ const { GameRegistry } = require('../server/gameRegistry');
 const { HubRoomManager } = require('../server/roomManager');
 const { attachSocketHandlers } = require('../server/socketHandlers');
 
+const MOCK_TOKENS = new Map([
+  ['tok-host', { uid: 'uid-host' }],
+  ['tok-guest', { uid: 'uid-guest' }],
+  ['tok-signed', { uid: 'uid-signed' }],
+  ['tok-late-host', { uid: 'uid-late-host' }],
+  ['tok-late-guest', { uid: 'uid-late-guest' }],
+]);
+
+async function mockVerifyIdToken(token) {
+  return MOCK_TOKENS.get(token) || null;
+}
+
 function createFakeIo() {
   const sockets = new Map();
   const roomEmits = [];
@@ -32,6 +44,8 @@ function createFakeIo() {
     const volatileReceived = [];
     const sock = {
       id,
+      data: {},
+      handshake: { headers: {}, address: '127.0.0.1' },
       received,
       volatileReceived,
       on(ev, fn) {
@@ -49,7 +63,8 @@ function createFakeIo() {
       },
       trigger(ev, payload, cb) {
         const fn = handlers.get(ev);
-        if (fn) fn(payload, cb);
+        if (fn) return fn(payload, cb);
+        return undefined;
       },
     };
     sockets.set(id, sock);
@@ -60,11 +75,13 @@ function createFakeIo() {
   return { io, connect, sockets, roomEmits };
 }
 
-function setupRoom({ hostUid, guestUid }) {
+async function setupRoom({ hostTokenId = null, guestTokenId = null }) {
   const registry = new GameRegistry(path.join(__dirname, '..', 'server', 'games'));
   const rooms = new HubRoomManager(registry);
   const { io, connect, roomEmits } = createFakeIo();
-  const { timerInterval, voiceDisconnectTimers } = attachSocketHandlers(io, rooms, null);
+  const { timerInterval, voiceDisconnectTimers, destroyRateLimiters } = attachSocketHandlers(io, rooms, null, {
+    verifyIdToken: mockVerifyIdToken,
+  });
 
   const s0 = connect('sock-host');
   const s1 = connect('sock-guest');
@@ -72,30 +89,31 @@ function setupRoom({ hostUid, guestUid }) {
   let hostToken = '';
   let guestToken = '';
 
-  s0.trigger('room:create', { name: 'Host', avatar: '🦊', uid: hostUid }, (res) => {
+  await s0.trigger('room:create', { name: 'Host', avatar: '🦊', idToken: hostTokenId }, (res) => {
     assert.equal(res.ok, true);
     code = res.state.code;
     hostToken = res.token;
   });
 
-  s1.trigger('room:join', { code, name: 'Guest', avatar: '🐰', uid: guestUid }, (res) => {
+  await s1.trigger('room:join', { code, name: 'Guest', avatar: '🐰', idToken: guestTokenId }, (res) => {
     assert.equal(res.ok, true);
     guestToken = res.token;
   });
 
   function cleanup() {
     clearInterval(timerInterval);
+    destroyRateLimiters();
     for (const t of voiceDisconnectTimers.values()) clearTimeout(t);
   }
 
   return { registry, rooms, s0, s1, code, hostToken, guestToken, roomEmits, cleanup };
 }
 
-test('hub:chat rejects guests with AUTH_REQUIRED and allows signed-in players', () => {
-  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+test('hub:chat rejects guests with AUTH_REQUIRED and allows signed-in players', async () => {
+  const ctx = await setupRoom({ hostTokenId: 'tok-host', guestTokenId: null });
   try {
     let guestRes = null;
-    ctx.s1.trigger('hub:chat', { code: ctx.code, token: ctx.guestToken, text: 'hello' }, (res) => {
+    await ctx.s1.trigger('hub:chat', { code: ctx.code, token: ctx.guestToken, text: 'hello' }, (res) => {
       guestRes = res;
     });
     assert.equal(guestRes.ok, false);
@@ -103,7 +121,7 @@ test('hub:chat rejects guests with AUTH_REQUIRED and allows signed-in players', 
     assert.equal(ctx.roomEmits.filter((e) => e.ev === 'hub:chat').length, 0);
 
     let hostRes = null;
-    ctx.s0.trigger('hub:chat', { code: ctx.code, token: ctx.hostToken, text: 'hi there' }, (res) => {
+    await ctx.s0.trigger('hub:chat', { code: ctx.code, token: ctx.hostToken, text: 'hi there' }, (res) => {
       hostRes = res;
     });
     assert.equal(hostRes.ok, true);
@@ -115,21 +133,21 @@ test('hub:chat rejects guests with AUTH_REQUIRED and allows signed-in players', 
   }
 });
 
-test('playlist:start rejects guests with AUTH_REQUIRED; signed-in host can start and guest can next/end', () => {
-  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+test('playlist:start rejects guests with AUTH_REQUIRED; signed-in host can start and guest can next/end', async () => {
+  const ctx = await setupRoom({ hostTokenId: 'tok-host', guestTokenId: null });
   try {
     const gameIds = ctx.registry.listMeta().slice(0, 2).map((g) => g.id);
     assert.ok(gameIds.length >= 2, 'need at least 2 registered games for playlist test');
 
     let guestStartRes = null;
-    ctx.s1.trigger('playlist:start', { code: ctx.code, token: ctx.guestToken, gameIds }, (res) => {
+    await ctx.s1.trigger('playlist:start', { code: ctx.code, token: ctx.guestToken, gameIds }, (res) => {
       guestStartRes = res;
     });
     assert.equal(guestStartRes.ok, false);
     assert.equal(guestStartRes.code, 'AUTH_REQUIRED');
 
     let hostStartRes = null;
-    ctx.s0.trigger('playlist:start', { code: ctx.code, token: ctx.hostToken, gameIds }, (res) => {
+    await ctx.s0.trigger('playlist:start', { code: ctx.code, token: ctx.hostToken, gameIds }, (res) => {
       hostStartRes = res;
     });
     assert.equal(hostStartRes.ok, true);
@@ -155,8 +173,8 @@ test('playlist:start rejects guests with AUTH_REQUIRED; signed-in host can start
   }
 });
 
-test('voice signaling/relay events reject guests with AUTH_REQUIRED and do not relay', () => {
-  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+test('voice signaling/relay events reject guests with AUTH_REQUIRED and do not relay', async () => {
+  const ctx = await setupRoom({ hostTokenId: 'tok-host', guestTokenId: null });
   try {
     const gatedCalls = [
       ['voice:invite', { code: ctx.code, token: ctx.guestToken }],
@@ -173,7 +191,7 @@ test('voice signaling/relay events reject guests with AUTH_REQUIRED and do not r
 
     for (const [ev, payload] of gatedCalls) {
       let cbRes = null;
-      ctx.s1.trigger(ev, payload, (res) => {
+      await ctx.s1.trigger(ev, payload, (res) => {
         cbRes = res;
       });
       assert.equal(cbRes?.ok, false, `${ev} should reject guest`);
@@ -187,28 +205,28 @@ test('voice signaling/relay events reject guests with AUTH_REQUIRED and do not r
   }
 });
 
-test('voice:invite, voice:relayStart, and voice:pcm succeed for signed-in player', () => {
-  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: 'uid-guest' });
+test('voice:invite, voice:relayStart, and voice:pcm succeed for signed-in player', async () => {
+  const ctx = await setupRoom({ hostTokenId: 'tok-host', guestTokenId: 'tok-guest' });
   try {
     let inviteRes = null;
-    ctx.s0.trigger('voice:invite', { code: ctx.code, token: ctx.hostToken }, (res) => {
+    await ctx.s0.trigger('voice:invite', { code: ctx.code, token: ctx.hostToken }, (res) => {
       inviteRes = res;
     });
     assert.equal(inviteRes.ok, true);
     assert.ok(ctx.s1.received.some((m) => m.ev === 'voice:invite'));
 
-    ctx.s0.trigger('voice:relayStart', { code: ctx.code, token: ctx.hostToken, sampleRate: 16000 });
+    await ctx.s0.trigger('voice:relayStart', { code: ctx.code, token: ctx.hostToken, sampleRate: 16000 });
     assert.ok(ctx.s1.received.some((m) => m.ev === 'voice:relayStart'));
 
-    ctx.s0.trigger('voice:pcm', { code: ctx.code, token: ctx.hostToken, pcm: Buffer.alloc(640), sampleRate: 16000 });
+    await ctx.s0.trigger('voice:pcm', { code: ctx.code, token: ctx.hostToken, pcm: Buffer.alloc(640), sampleRate: 16000 });
     assert.equal(ctx.s1.volatileReceived.filter((m) => m.ev === 'voice:pcm').length, 1);
   } finally {
     ctx.cleanup();
   }
 });
 
-test('guests can still send hub:reaction, voice:decline, and voice:leave', () => {
-  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+test('guests can still send hub:reaction, voice:decline, and voice:leave', async () => {
+  const ctx = await setupRoom({ hostTokenId: 'tok-host', guestTokenId: null });
   try {
     let reactionRes = null;
     ctx.s1.trigger('hub:reaction', { code: ctx.code, item: '❤️' }, (res) => {
@@ -231,25 +249,25 @@ test('guests can still send hub:reaction, voice:decline, and voice:leave', () =>
   }
 });
 
-test('room:createBot and room:addBot reject guests with AUTH_REQUIRED and allow signed-in players', () => {
-  const ctx = setupRoom({ hostUid: null, guestUid: null });
+test('room:createBot and room:addBot reject guests with AUTH_REQUIRED and allow signed-in players', async () => {
+  const ctx = await setupRoom({ hostTokenId: null, guestTokenId: null });
   try {
     let createGuestRes = null;
-    ctx.s0.trigger('room:createBot', { name: 'Guest', avatar: '🦊', difficulty: 'medium' }, (res) => {
+    await ctx.s0.trigger('room:createBot', { name: 'Guest', avatar: '🦊', difficulty: 'medium' }, (res) => {
       createGuestRes = res;
     });
     assert.equal(createGuestRes.ok, false);
     assert.equal(createGuestRes.code, 'AUTH_REQUIRED');
 
     let addBotGuestRes = null;
-    ctx.s0.trigger('room:addBot', { code: ctx.code, token: ctx.hostToken, difficulty: 'medium' }, (res) => {
+    await ctx.s0.trigger('room:addBot', { code: ctx.code, token: ctx.hostToken, difficulty: 'medium' }, (res) => {
       addBotGuestRes = res;
     });
     assert.equal(addBotGuestRes.ok, false);
     assert.equal(addBotGuestRes.code, 'AUTH_REQUIRED');
 
     let createAuthedRes = null;
-    ctx.s0.trigger('room:createBot', { name: 'Signed', avatar: '🦊', uid: 'uid-signed', difficulty: 'medium' }, (res) => {
+    await ctx.s0.trigger('room:createBot', { name: 'Signed', avatar: '🦊', idToken: 'tok-signed', difficulty: 'medium' }, (res) => {
       createAuthedRes = res;
     });
     assert.equal(createAuthedRes.ok, true);
@@ -259,11 +277,11 @@ test('room:createBot and room:addBot reject guests with AUTH_REQUIRED and allow 
   }
 });
 
-test('late auth hydration syncs uid on hub:chat and voice:* without leaking uid to partner', () => {
-  const ctx = setupRoom({ hostUid: null, guestUid: null });
+test('late auth hydration via idToken syncs uid on hub:chat and voice:* without leaking uid or idToken to partner', async () => {
+  const ctx = await setupRoom({ hostTokenId: null, guestTokenId: null });
   try {
     let chatRes = null;
-    ctx.s0.trigger('hub:chat', { code: ctx.code, token: ctx.hostToken, uid: 'uid-late-host', text: 'hey!' }, (res) => {
+    await ctx.s0.trigger('hub:chat', { code: ctx.code, token: ctx.hostToken, idToken: 'tok-late-host', text: 'hey!' }, (res) => {
       chatRes = res;
     });
     assert.equal(chatRes.ok, true);
@@ -271,7 +289,7 @@ test('late auth hydration syncs uid on hub:chat and voice:* without leaking uid 
     assert.equal(ctx.roomEmits.filter((e) => e.ev === 'hub:chat').length, 1);
 
     let inviteRes = null;
-    ctx.s1.trigger('voice:invite', { code: ctx.code, token: ctx.guestToken, uid: 'uid-late-guest' }, (res) => {
+    await ctx.s1.trigger('voice:invite', { code: ctx.code, token: ctx.guestToken, idToken: 'tok-late-guest' }, (res) => {
       inviteRes = res;
     });
     assert.equal(inviteRes.ok, true);
@@ -280,32 +298,35 @@ test('late auth hydration syncs uid on hub:chat and voice:* without leaking uid 
     const inviteEvt = ctx.s0.received.find((m) => m.ev === 'voice:invite');
     assert.ok(inviteEvt, 'host should receive voice:invite');
     assert.equal(inviteEvt.payload.uid, undefined, 'uid must not be forwarded in voice relay payload');
+    assert.equal(inviteEvt.payload.idToken, undefined, 'idToken must not be forwarded in voice relay payload');
 
-    ctx.s1.trigger('voice:pcm', { code: ctx.code, token: ctx.guestToken, uid: 'uid-late-guest', pcm: Buffer.alloc(640), sampleRate: 16000 });
+    await ctx.s1.trigger('voice:pcm', { code: ctx.code, token: ctx.guestToken, idToken: 'tok-late-guest', pcm: Buffer.alloc(640), sampleRate: 16000 });
     assert.equal(ctx.s0.volatileReceived.length, 1);
     assert.equal(ctx.s0.volatileReceived[0].payload.uid, undefined);
+    assert.equal(ctx.s0.volatileReceived[0].payload.idToken, undefined);
   } finally {
     ctx.cleanup();
   }
 });
 
-test('room:join reconnect with null uid preserves existing uid; clearUid clears it explicitly', () => {
-  const ctx = setupRoom({ hostUid: 'uid-host', guestUid: null });
+test('room:join reconnect with null uid preserves existing uid; clearUid clears it explicitly', async () => {
+  const ctx = await setupRoom({ hostTokenId: 'tok-host', guestTokenId: null });
   try {
     const s0Reconnect = ctx.s0;
     let resKeep = null;
-    s0Reconnect.trigger('room:join', { code: ctx.code, token: ctx.hostToken, uid: null }, (res) => {
+    await s0Reconnect.trigger('room:join', { code: ctx.code, token: ctx.hostToken, uid: null }, (res) => {
       resKeep = res;
     });
     assert.equal(resKeep.ok, true);
     assert.equal(ctx.rooms.getRoom(ctx.code).players[0].uid, 'uid-host', 'null uid on reconnect must not erase signed-in uid');
 
     let resClear = null;
-    s0Reconnect.trigger('room:join', { code: ctx.code, token: ctx.hostToken, uid: null, clearUid: true }, (res) => {
+    await s0Reconnect.trigger('room:join', { code: ctx.code, token: ctx.hostToken, uid: null, clearUid: true }, (res) => {
       resClear = res;
     });
     assert.equal(resClear.ok, true);
     assert.equal(ctx.rooms.getRoom(ctx.code).players[0].uid, null, 'explicit clearUid must clear uid');
+    assert.equal(s0Reconnect.data.verifiedUid, null, 'explicit clearUid must clear socket verifiedUid');
   } finally {
     ctx.cleanup();
   }

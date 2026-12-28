@@ -18,7 +18,7 @@ import {
   computeMilestones,
 } from './history.js';
 import {
-  subscribeAuth,
+  subscribeIdToken,
   signInWithGoogle,
   signOutGoogle,
   loadCloudProfile,
@@ -40,6 +40,9 @@ const state = {
   avatars: ['🦊', '🐻', '🐼', '🐰', '🐱', '🐶', '🐨', '🦋', '🌸', '🍓', '☕', '🌙', '⭐', '🔥', '🎮', '💖'],
   prefs: loadPrefs(),
   user: null,
+  idToken: null,
+  lastAuthedUid: null,
+  awaitingSignInEvent: false,
   pendingGatedAction: null,
   profileSyncTimer: null,
   homeMode: 'start', // 'start' | 'join'
@@ -480,6 +483,7 @@ function renderVictoryOverlay() {
 
   $('v-rematch')?.addEventListener('click', () => {
     audio.pop();
+    window.__iddaramTrack?.('rematch_requested', { gameId: r.game?.id || '', source: 'victory' });
     socket.emit('game:rematch', { code: state.roomCode, token: state.token });
   });
   $('v-rules')?.addEventListener('click', () => {
@@ -686,7 +690,7 @@ function inviteMessage() {
   const g = r?.selectedGameId ? state.gamesById.get(r.selectedGameId) : null;
   const who = me?.name ? `${me.avatar || ''} ${me.name}`.trim() : 'Your friend';
   const what = g ? `${g.icon} ${g.name}` : 'a game';
-  return `${who} invited you to play ${what} on Iddaram! 💌\nRoom code: ${state.roomCode}\n${inviteUrl()}`;
+  return `${who} invited you to play ${what} on Iddaram! 🎮\nRoom code: ${state.roomCode}\n${inviteUrl()}`;
 }
 
 function renderCodeBoxes(el, code) {
@@ -806,7 +810,7 @@ function renderInvitePreview(info) {
   el.setAttribute('role', 'region');
   el.setAttribute('aria-label', 'Room invitation');
   el.innerHTML = `
-    <div class="ip-avatar" aria-hidden="true">${escapeHtml(info.hostAvatar || '💌')}</div>
+    <div class="ip-avatar" aria-hidden="true">${escapeHtml(info.hostAvatar || '🎮')}</div>
     <h2 class="ip-title">${escapeHtml(host)} invited you to ${g ? `${escapeHtml(g.name)} ${escapeHtml(g.icon)}` : 'play'}</h2>
     <p class="ip-meta">Room <strong>${escapeHtml(info.code || '')}</strong></p>
     ${full
@@ -830,7 +834,7 @@ function renderInvitePreview(info) {
     syncProfileToCloud();
     audio.pop();
     const code = info.code;
-    socket.emit('room:join', { code, name, avatar: state.myAvatar, uid: state.user?.uid || null, token: loadSession(code) }, (res) => {
+    socket.emit('room:join', { code, name, avatar: state.myAvatar, uid: state.user?.uid || null, idToken: state.idToken || null, token: loadSession(code) }, (res) => {
       btn.disabled = false;
       if (!res?.ok) {
         const err = $('ip-error');
@@ -951,7 +955,7 @@ function createRoomWithGame(preferredGameId = '', onCreated = null) {
   if (!name) return;
   const turnTimerSec = Number(state.prefs.turnTimerSec || 0);
   $('create-error').classList.add('hidden');
-  socket.emit('room:create', { name, avatar: state.myAvatar, uid: state.user?.uid || null, gameId: preferredGameId, turnTimerSec }, (res) => {
+  socket.emit('room:create', { name, avatar: state.myAvatar, uid: state.user?.uid || null, idToken: state.idToken || null, gameId: preferredGameId, turnTimerSec }, (res) => {
     if (!res?.ok) {
       $('create-error').textContent = res?.error || 'Could not create room.';
       $('create-error').classList.remove('hidden');
@@ -961,6 +965,7 @@ function createRoomWithGame(preferredGameId = '', onCreated = null) {
     state.room = res.state;
     state.roomCode = res.state.code;
     saveSession(state.roomCode, state.token);
+    window.__iddaramTrack?.('room_created', { mode: 'human', gameId: preferredGameId || '' });
     audio.score();
     renderRoom(null);
     if (typeof onCreated === 'function') {
@@ -1007,6 +1012,7 @@ function createBotRoomWithGame(preferredGameId = '', settings = null, difficulty
       name,
       avatar: state.myAvatar,
       uid: state.user?.uid || null,
+      idToken: state.idToken || null,
       gameId: preferredGameId || undefined,
       settings: settings || undefined,
       difficulty: diff,
@@ -1031,6 +1037,7 @@ function createBotRoomWithGame(preferredGameId = '', settings = null, difficulty
       state.room = res.state;
       state.roomCode = res.state.code;
       saveSession(state.roomCode, state.token);
+      window.__iddaramTrack?.('room_created', { mode: 'bot', gameId: preferredGameId || '' });
       audio.score();
       renderRoom(null);
       if (typeof onCreated === 'function') {
@@ -1047,7 +1054,7 @@ function addBotToCurrentRoom(difficulty = null) {
     return;
   }
   const diff = setBotDifficultyPref(difficulty || getBotDifficulty());
-  socket.emit('room:addBot', { code: state.roomCode, token: state.token, uid: state.user?.uid || null, difficulty: diff }, (res) => {
+  socket.emit('room:addBot', { code: state.roomCode, token: state.token, uid: state.user?.uid || null, idToken: state.idToken || null, difficulty: diff }, (res) => {
     if (!res?.ok) {
       if (res?.code === 'AUTH_REQUIRED') {
         openSignInGate('bot');
@@ -1682,6 +1689,7 @@ const voiceChat = new VoiceChat({
     token: state.token,
     seat: state.room?.mySeat,
     uid: state.user?.uid || null,
+    idToken: state.idToken || null,
   }),
   onChange: (snap) => {
     state.voice = snap;
@@ -2075,6 +2083,7 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
       audio.pop();
       state.setupMode = 'lobby';
       $('modal-game-setup').classList.add('hidden');
+      window.__iddaramTrack?.('rematch_requested', { gameId: gameId || '', source: 'rules' });
       socket.emit('game:rematch', { code: state.roomCode, token: state.token }, (res) => {
         if (!res?.ok && res?.error) showToast(res.error);
       });
@@ -2337,32 +2346,66 @@ function syncTurnAlert() {
   }
 }
 
-function rejoinActiveRoomIfNeeded({ clearUid = false } = {}) {
-  if (!state.roomCode || !state.token) return;
-  socket.emit('room:join', {
-    code: state.roomCode,
-    token: state.token,
-    uid: clearUid ? null : (state.user?.uid || null),
-    clearUid,
-  }, (res) => {
-    if (res?.ok && res.state) {
-      state.room = res.state;
-      state.roomCode = res.state.code;
-      syncUnreadFromRoom(res.state);
-      renderRoom(null);
-    } else if (res?.error && /not found/i.test(res.error)) {
-      clearSession(state.roomCode);
-      state.room = null;
-      state.roomCode = null;
-      state.token = null;
-      updateUrl();
-      renderRoom(null);
-    }
+function verifySocketAuth(idToken = state.idToken, { timeoutMs = 2500 } = {}) {
+  if (!idToken) return Promise.resolve({ ok: false });
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res || { ok: false });
+    };
+    const timer = setTimeout(() => done({ ok: false, timeout: true }), timeoutMs);
+    socket.emit(
+      'auth:verify',
+      { idToken, code: state.roomCode || null, token: state.token || null },
+      done
+    );
+  });
+}
+
+function rejoinActiveRoomIfNeeded({ clearUid = false, timeoutMs = 2500 } = {}) {
+  if (!state.roomCode || !state.token) return Promise.resolve({ ok: false });
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res || { ok: false });
+    };
+    const timer = setTimeout(() => done({ ok: false, timeout: true }), timeoutMs);
+    socket.emit('room:join', {
+      code: state.roomCode,
+      token: state.token,
+      uid: clearUid ? null : (state.user?.uid || null),
+      idToken: clearUid ? null : (state.idToken || null),
+      clearUid,
+    }, (res) => {
+      if (res?.ok && res.state) {
+        state.room = res.state;
+        state.roomCode = res.state.code;
+        syncUnreadFromRoom(res.state);
+        renderRoom(null);
+      } else if (res?.error && /not found/i.test(res.error)) {
+        clearSession(state.roomCode);
+        state.room = null;
+        state.roomCode = null;
+        state.token = null;
+        updateUrl();
+        renderRoom(null);
+      }
+      done(res);
+    });
   });
 }
 
 // Re-sync automatically whenever mobile OS reconnects socket or user returns to the tab!
 socket.on('connect', () => {
+  if (state.idToken) {
+    verifySocketAuth(state.idToken);
+  }
   rejoinActiveRoomIfNeeded();
 });
 
@@ -2473,6 +2516,7 @@ function renderResultBanner() {
 
   $('rematch-btn')?.addEventListener('click', () => {
     audio.pop();
+    window.__iddaramTrack?.('rematch_requested', { gameId: r.game?.id || '', source: 'banner' });
     socket.emit('game:rematch', { code: state.roomCode, token: state.token });
   });
   $('result-rules-btn')?.addEventListener('click', () => {
@@ -2834,6 +2878,8 @@ function openAccountModal() {
 }
 
 async function handleGoogleSignIn() {
+  state.awaitingSignInEvent = true;
+  try { sessionStorage.setItem('iddaram_signin_started', '1'); } catch (_) {}
   const res = await signInWithGoogle();
   if (res.redirected) return;
   if (res.ok && res.user) {
@@ -2841,6 +2887,8 @@ async function handleGoogleSignIn() {
     showToast(`Signed in as ${first} ☁️`);
     return;
   }
+  state.awaitingSignInEvent = false;
+  try { sessionStorage.removeItem('iddaram_signin_started'); } catch (_) {}
   if (res.needsExternalBrowser) {
     showAuthFallbackModal(
       res.standaloneUrl,
@@ -2853,14 +2901,47 @@ async function handleGoogleSignIn() {
 
 function initCloudAuth() {
   renderAuthUI();
-  subscribeAuth(async (user) => {
-    state.user = user || null;
-    renderAuthUI();
-    if (!user) return;
+  subscribeIdToken(async ({ user, idToken }) => {
+    if (!user) {
+      state.user = null;
+      state.idToken = null;
+      state.lastAuthedUid = null;
+      renderAuthUI();
+      return;
+    }
 
-    // Immediately sync uid onto the active room so voice, chat, bot, and opponent history work
+    const isSameUser = user.uid === state.lastAuthedUid;
+    state.user = user;
+    state.idToken = idToken || null;
+    state.lastAuthedUid = user.uid;
+
+    if (isSameUser) {
+      // Token refresh for the active session: update server socket auth silently
+      if (idToken) verifySocketAuth(idToken);
+      return;
+    }
+
+    renderAuthUI();
+
+    let initiatedSignIn = state.awaitingSignInEvent;
+    try {
+      if (sessionStorage.getItem('iddaram_signin_started') === '1') {
+        initiatedSignIn = true;
+        sessionStorage.removeItem('iddaram_signin_started');
+      }
+    } catch (_) {}
+    state.awaitingSignInEvent = false;
+    if (initiatedSignIn) {
+      window.__iddaramTrack?.('signin_completed', { hasRoom: Boolean(state.roomCode) });
+    }
+
+    // Verify the Firebase ID token and sync uid onto the active room BEFORE
+    // any pending gated action (voice, chat, bot, playlist) fires.
+    if (idToken) {
+      await verifySocketAuth(idToken);
+    }
     if (state.roomCode && state.token) {
-      rejoinActiveRoomIfNeeded();
+      await rejoinActiveRoomIfNeeded();
     }
 
     if (state.lastFinishedMatch) {
@@ -3169,6 +3250,7 @@ socket.on('player:joined', (info) => {
     state.room = info.state;
     state.roomCode = info.state.code;
   }
+  window.__iddaramTrack?.('partner_joined', { isBot: Boolean(info?.state?.isBotRoom) });
   state.wrJustCelebrated = false;
   renderRoom(null);
   // The waiting card runs the "friend joined" moment (pop + confetti + haptics + toast);
@@ -3214,6 +3296,10 @@ socket.on('game:started', (data) => {
     state.room = data.state;
     state.roomCode = data.state.code;
   }
+  window.__iddaramTrack?.('game_started', {
+    gameId: state.room?.game?.id || '',
+    isBot: Boolean(state.room?.isBotRoom),
+  });
   hideVictoryOverlay();
   closeAllModals();
   state.victoryDismissed = false;
@@ -3232,6 +3318,11 @@ socket.on('game:event', (data) => {
   if (data?.finished && data.result && state.room) {
     const r = state.room;
     const res = data.result;
+    window.__iddaramTrack?.('game_finished', {
+      gameId: data.gameId || r.game?.id || '',
+      isBot: Boolean(r.isBotRoom),
+      draw: Boolean(res.isTie),
+    });
     if (res.isTie) {
       playEndSound('tie');
     } else if (res.winnerSeat === r.mySeat) {
@@ -3367,7 +3458,7 @@ function wireUI() {
     if (!name) return;
     const code = $('join-code').value.trim().toUpperCase();
     $('join-error').classList.add('hidden');
-    socket.emit('room:join', { code, name, avatar: state.myAvatar, uid: state.user?.uid || null, token: loadSession(code) }, (res) => {
+    socket.emit('room:join', { code, name, avatar: state.myAvatar, uid: state.user?.uid || null, idToken: state.idToken || null, token: loadSession(code) }, (res) => {
       if (!res?.ok) {
         $('join-error').textContent = res?.error || 'Could not join room.';
         $('join-error').classList.remove('hidden');
@@ -3410,6 +3501,7 @@ function wireUI() {
   const copyInvite = async () => {
     if (state.room?.isBotRoom) return;
     if (await copyText(inviteUrl())) {
+      window.__iddaramTrack?.('invite_shared', { method: 'copy_link' });
       showToast('Invite link copied!');
       haptics(10);
       const btn = $('copy-invite-btn');
@@ -3422,6 +3514,7 @@ function wireUI() {
   $('copy-invite-btn').addEventListener('click', copyInvite);
   $('waiting-code').addEventListener('click', async () => {
     if (await copyText(state.roomCode || '')) {
+      window.__iddaramTrack?.('invite_shared', { method: 'copy_code' });
       showToast(`Code ${state.roomCode} copied!`);
       haptics(10);
       flashCopied($('waiting-code'), null, '');
@@ -3432,10 +3525,12 @@ function wireUI() {
   $('wa-invite-btn').addEventListener('click', () => {
     // Refresh href right before navigation in case the picked game just changed.
     $('wa-invite-btn').href = `https://wa.me/?text=${encodeURIComponent(inviteMessage())}`;
+    window.__iddaramTrack?.('invite_shared', { method: 'whatsapp' });
     haptics(10);
   });
   $('share-invite-btn').addEventListener('click', () => {
     if (navigator.share) {
+      window.__iddaramTrack?.('invite_shared', { method: 'web_share' });
       const text = inviteMessage().split('\n').slice(0, 2).join('\n');
       navigator.share({ title: 'Iddaram — Play with me!', text, url: inviteUrl() }).catch(() => {});
     } else {
@@ -3543,7 +3638,7 @@ function wireUI() {
       return;
     }
     if (clearInput) clearInput();
-    socket.emit('hub:chat', { code: state.roomCode, token: state.token, uid: state.user?.uid || null, text }, (res) => {
+    socket.emit('hub:chat', { code: state.roomCode, token: state.token, uid: state.user?.uid || null, idToken: state.idToken || null, text }, (res) => {
       if (res?.code === 'AUTH_REQUIRED') {
         openSignInGate('chat');
       } else if (res && res.ok === false && res.error) {
@@ -3802,7 +3897,7 @@ function wireUI() {
       requireSignIn('playlist', openPlaylistModal);
       return;
     }
-    socket.emit('playlist:start', { code: state.roomCode, token: state.token, uid: state.user?.uid || null, gameIds: state.playlistPicked, stake }, (res) => {
+    socket.emit('playlist:start', { code: state.roomCode, token: state.token, uid: state.user?.uid || null, idToken: state.idToken || null, gameIds: state.playlistPicked, stake }, (res) => {
       if (res?.code === 'AUTH_REQUIRED') {
         openSignInGate('playlist');
         return;
@@ -3876,6 +3971,8 @@ function wireUI() {
   $('account-signout-btn')?.addEventListener('click', async () => {
     audio.click();
     if (state.voice.status !== 'idle') voiceChat.hangup(true);
+    state.idToken = null;
+    state.lastAuthedUid = null;
     await signOutGoogle();
     if (state.roomCode && state.token) {
       rejoinActiveRoomIfNeeded({ clearUid: true });
@@ -3949,7 +4046,7 @@ async function boot() {
     syncOtpFromHidden();
     const savedToken = loadSession(urlRoom);
     if (savedToken) {
-      socket.emit('room:join', { code: urlRoom, token: savedToken, uid: state.user?.uid || null }, (res) => {
+      socket.emit('room:join', { code: urlRoom, token: savedToken, uid: state.user?.uid || null, idToken: state.idToken || null }, (res) => {
         if (res?.ok) {
           state.token = res.token;
           state.room = res.state;

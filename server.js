@@ -11,6 +11,94 @@ const { BotRegistry } = require('./server/botRegistry');
 const { HubRoomManager, normalizeRoomCode, DEFAULT_AVATARS } = require('./server/roomManager');
 const { HistoryStore } = require('./server/store');
 const { attachSocketHandlers } = require('./server/socketHandlers');
+const { createRateLimiter } = require('./server/rateLimit');
+
+const TELEMETRY_EVENTS = new Set([
+  'page_view',
+  'room_created',
+  'invite_shared',
+  'partner_joined',
+  'game_started',
+  'game_finished',
+  'rematch_requested',
+  'signin_completed',
+  'client_error',
+  'unhandled_rejection',
+]);
+
+const TELEMETRY_META_KEYS = new Set([
+  'path',
+  'standalone',
+  'gameId',
+  'mode',
+  'channel',
+  'method',
+  'difficulty',
+  'isBot',
+  'isBotRoom',
+  'isTie',
+  'winner',
+  'reason',
+  'durationSec',
+  'roundNumber',
+  'playerCount',
+  'playlist',
+  'timerSec',
+  'source',
+  'step',
+  'count',
+  'reconnected',
+  'hasVoice',
+  'hasRoom',
+  'draw',
+  'errorName',
+  'kind',
+  'type',
+  'status',
+  'message',
+  'file',
+  'filename',
+  'line',
+  'lineno',
+  'col',
+  'colno',
+  'provider',
+]);
+
+const MAX_TELEMETRY_KEYS = 12;
+const MAX_TELEMETRY_STR = 120;
+
+function sanitizeTelemetryValue(value) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const cleaned = value
+      .split(/[?#]/)[0]
+      .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted]')
+      .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted]')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_TELEMETRY_STR);
+    return cleaned;
+  }
+  return undefined;
+}
+
+function sanitizeTelemetryMeta(rawMeta) {
+  if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) return {};
+  const meta = {};
+  let count = 0;
+  for (const [key, val] of Object.entries(rawMeta)) {
+    if (count >= MAX_TELEMETRY_KEYS) break;
+    if (!TELEMETRY_META_KEYS.has(key)) continue;
+    const cleanVal = sanitizeTelemetryValue(val);
+    if (cleanVal === undefined) continue;
+    meta[key] = cleanVal;
+    count += 1;
+  }
+  return meta;
+}
 
 function computeBuildVersion(publicDir) {
   const envCommit = (
@@ -61,6 +149,17 @@ function renderVersionedHtml(rawHtml, version) {
 
 function createIddaramServer(options = {}) {
   const app = express();
+  app.set('trust proxy', 1);
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    // SAMEORIGIN (not DENY) so Firebase Auth /__/auth same-origin helper iframe works
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)');
+    next();
+  });
+
   const server = http.createServer(app);
   const io = new Server(server, {
     cors: { origin: false },
@@ -68,8 +167,10 @@ function createIddaramServer(options = {}) {
 
   const registry = new GameRegistry(options.gamesDir);
   const botRegistry = new BotRegistry(options.botsDir);
-  const rooms = new HubRoomManager(registry, { botRegistry });
+  const rooms = new HubRoomManager(registry, { botRegistry, maxRooms: options.maxRooms });
   const store = options.store || new HistoryStore({ inMemory: options.inMemory });
+  const apiRateLimiter = createRateLimiter({ windowMs: 60_000, max: 120, ...(options.apiRateLimit || {}) });
+  const telemetryRateLimiter = createRateLimiter({ windowMs: 60_000, max: 60, ...(options.telemetryRateLimit || {}) });
   const publicDir = path.join(__dirname, 'public');
   const buildVersion = options.version || computeBuildVersion(publicDir);
 
@@ -149,6 +250,52 @@ function createIddaramServer(options = {}) {
       res.sendFile(indexPath);
     }
   }
+
+  // Strictly rate-limited telemetry endpoint (max 4kb body, allowlisted events & keys)
+  app.post(
+    '/api/telemetry',
+    (req, res, next) => {
+      const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+      if (!telemetryRateLimiter.allow(ip)) {
+        return res.status(429).json({ ok: false, error: 'Too many requests.' });
+      }
+      return next();
+    },
+    express.json({ limit: '4kb' }),
+    (err, _req, res, next) => {
+      if (!err) return next();
+      if (err.type === 'entity.too.large') {
+        return res.status(413).json({ ok: false, error: 'Payload too large.' });
+      }
+      return res.status(400).json({ ok: false, error: 'Invalid JSON payload.' });
+    },
+    (req, res) => {
+      const event = typeof req.body?.event === 'string' ? req.body.event.trim() : '';
+      if (!TELEMETRY_EVENTS.has(event)) {
+        return res.status(400).json({ ok: false, error: 'Invalid event.' });
+      }
+      const meta = sanitizeTelemetryMeta(req.body?.meta);
+      const isErr = event === 'client_error' || event === 'unhandled_rejection';
+      console.log(JSON.stringify({
+        severity: isErr ? 'WARNING' : 'INFO',
+        type: 'iddaram_telemetry',
+        event,
+        meta,
+        ts: new Date().toISOString(),
+      }));
+      return res.status(204).end();
+    }
+  );
+
+  // Light HTTP rate limit on /api/* (exempt /api/health and /api/telemetry which has its own limit)
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health' || req.path === '/telemetry') return next();
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    if (!apiRateLimiter.allow(ip)) {
+      return res.status(429).json({ ok: false, error: 'Too many requests.' });
+    }
+    return next();
+  });
 
   app.use(express.json({ limit: '64kb' }));
 
@@ -273,31 +420,19 @@ function createIddaramServer(options = {}) {
     });
   });
 
-  app.get('/api/history', async (req, res) => {
-    try {
-      const coupleKey = String(req.query.coupleKey || '');
-      const stats = await store.getStats(coupleKey, Number(req.query.limit) || 25);
-      const profile = await store.getProfile(coupleKey);
-      res.json({ ok: true, stats, profile });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: 'Could not load history.' });
-    }
-  });
-
-  app.post('/api/profile', async (req, res) => {
-    try {
-      const { coupleKey, favorites, theme } = req.body || {};
-      const profile = await store.saveProfile(coupleKey, { favorites, theme });
-      res.json({ ok: true, profile });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: 'Could not save profile.' });
-    }
+  // Return JSON 404 for unknown /api/* routes instead of SPA index.html fallback
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'Not found.' });
   });
 
   // SPA fallback for share links like /?room=ABC123&game=connect4
   app.use(sendIndexHtml);
 
-  const { timerInterval, voiceDisconnectTimers, botRunner } = attachSocketHandlers(io, rooms, store);
+  const { timerInterval, voiceDisconnectTimers, botRunner, destroyRateLimiters } = attachSocketHandlers(io, rooms, store, {
+    botRegistry,
+    verifyIdToken: options.verifyIdToken,
+    rateLimits: options.rateLimits,
+  });
 
   const cleanupTimer = setInterval(() => {
     const deletedCodes = rooms.cleanupExpired();
@@ -330,6 +465,9 @@ function createIddaramServer(options = {}) {
     async close() {
       clearInterval(timerInterval);
       clearInterval(cleanupTimer);
+      apiRateLimiter.destroy();
+      telemetryRateLimiter.destroy();
+      if (typeof destroyRateLimiters === 'function') destroyRateLimiters();
       for (const t of voiceDisconnectTimers.values()) clearTimeout(t);
       voiceDisconnectTimers.clear();
       await store.close();

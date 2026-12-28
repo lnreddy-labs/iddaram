@@ -6,12 +6,19 @@ const { normalizeCoupleKey } = require('./store');
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 6;
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000; // 3 hours inactivity
+const DEFAULT_MAX_ROOMS = 500;
 const MAX_CHAT_MESSAGES = 60;
 const TIMER_OPTIONS = [0, 15, 30, 60];
 const BOT_DIFFICULTIES = ['easy', 'medium', 'hard'];
 const DEFAULT_BOT_DIFFICULTY = 'medium';
 const BOT_NAME = 'Iddaram Bot';
 const BOT_AVATAR = '🤖';
+
+function resolveMaxRooms(optionVal) {
+  const raw = optionVal !== undefined ? optionVal : process.env.MAX_ROOMS;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_MAX_ROOMS;
+}
 
 const DEFAULT_AVATARS = ['🦊', '🐻', '🐼', '🐰', '🐱', '🐶', '🐨', '🦋', '🌸', '🍓', '☕', '🌙', '⭐', '🔥', '🎮', '💖'];
 
@@ -81,6 +88,7 @@ class HubRoomManager {
     this.rooms = new Map();
     this.socketToRoom = new Map(); // socketId -> { code, seat }
     this.nowFn = options.nowFn || (() => Date.now());
+    this.maxRooms = resolveMaxRooms(options.maxRooms);
   }
 
   _checkBotSupport(gameId) {
@@ -117,6 +125,12 @@ class HubRoomManager {
   }
 
   createRoom({ hostName, hostAvatar, hostUid, coupleKey, socketId, preferredGameId, turnTimerSec } = {}) {
+    if (this.rooms.size >= this.maxRooms) {
+      this.cleanupExpired();
+      if (this.rooms.size >= this.maxRooms) {
+        return { error: 'Server is full right now. Please try again in a moment.' };
+      }
+    }
     const code = generateRoomCode(this.rooms);
     const now = this.nowFn();
     const player = {
@@ -201,7 +215,7 @@ class HubRoomManager {
       ? Number(turnTimerSec)
       : 0;
 
-    const { room, player } = this.createRoom({
+    const created = this.createRoom({
       hostName,
       hostAvatar,
       hostUid,
@@ -210,6 +224,8 @@ class HubRoomManager {
       turnTimerSec: initialTimer,
       socketId,
     });
+    if (created.error) return created;
+    const { room, player } = created;
 
     room.isBotRoom = true;
     room.botDifficulty = diff;
@@ -958,6 +974,7 @@ module.exports = {
   sanitizeStake,
   sanitizeUid,
   DEFAULT_AVATARS,
+  DEFAULT_MAX_ROOMS,
   TIMER_OPTIONS,
   BOT_DIFFICULTIES,
   DEFAULT_BOT_DIFFICULTY,
