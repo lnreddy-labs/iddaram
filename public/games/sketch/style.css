@@ -430,7 +430,9 @@
   z-index: 4;
   display: grid;
   place-items: center;
-  padding: 18px;
+  padding: 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: rgba(250, 247, 242, 0.92);
   backdrop-filter: blur(4px);
 }
@@ -441,52 +443,57 @@
 
 .sk-choosing-box {
   width: 100%;
-  max-width: 460px;
+  min-width: 0;
+  max-width: 540px;
   text-align: center;
   background: var(--surface);
   border: 1.5px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 22px 20px;
+  padding: 20px 18px 18px;
   box-shadow: var(--shadow-md);
   animation: skFadeUp 0.24s ease-out;
 }
 
 .sk-choosing-kicker {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--me);
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .sk-choosing-title {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   font-family: var(--font-display);
-  font-size: 1.32rem;
+  font-size: 1.28rem;
   color: var(--ink);
 }
 
 .sk-choosing-sub {
-  margin: 0 0 16px;
-  font-size: 0.86rem;
+  margin: 0 0 14px;
+  font-size: 0.84rem;
   color: var(--ink-muted);
 }
 
 .sk-choice-list {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
 }
 
 .sk-choice-btn {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-start;
+  gap: 7px;
   width: 100%;
-  padding: 12px 16px;
-  border-radius: 13px;
+  min-width: 0;
+  padding: 10px 10px 11px;
+  border-radius: 14px;
   border: 1.5px solid var(--border);
   background: var(--surface-soft);
   color: var(--ink);
@@ -503,24 +510,62 @@
 }
 
 .sk-choice-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
+}
+
+.sk-choice-sketch {
+  width: 100%;
+  max-width: 96px;
+  aspect-ratio: 1 / 1;
+  border-radius: 11px;
+  background: #FFFDF9;
+  color: #1F2421;
+  border: 1.5px dashed rgba(31, 36, 33, 0.18);
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  box-shadow: inset 0 1px 3px rgba(31, 36, 33, 0.05);
+}
+
+[data-mode="dark"] .sk-choice-sketch {
+  background: #F3EEE4;
+  border-color: rgba(31, 36, 33, 0.24);
+}
+
+.sk-choice-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .sk-choice-word {
   font-family: var(--font-display);
-  font-size: 1.08rem;
+  font-size: 0.98rem;
   font-weight: 700;
+  line-height: 1.18;
   text-transform: capitalize;
+  text-align: center;
+  overflow-wrap: break-word;
 }
 
 .sk-choice-len {
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   font-weight: 700;
   color: var(--ink-muted);
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.sk-choice-hint {
+  display: none;
+  margin-top: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  letter-spacing: 0.02em;
 }
 
 .sk-wait-pencil {
@@ -933,6 +978,71 @@
 }
 
 @media (max-width: 600px) {
+  .sk-overlay {
+    padding: 8px;
+  }
+
+  .sk-choosing-box {
+    padding: 10px 10px 9px;
+    border-radius: 12px;
+  }
+
+  .sk-choosing-kicker {
+    font-size: 0.66rem;
+    margin-bottom: 2px;
+  }
+
+  .sk-choosing-title {
+    font-size: 1.04rem;
+    margin-bottom: 8px;
+  }
+
+  .sk-choosing-sub {
+    display: none;
+  }
+
+  .sk-choice-list {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    padding: 2px 2px 6px;
+    margin: 0 -2px;
+    scrollbar-width: thin;
+    justify-content: flex-start;
+  }
+
+  .sk-choice-btn {
+    flex: 0 0 124px;
+    scroll-snap-align: start;
+    padding: 7px 7px 8px;
+    gap: 5px;
+    border-radius: 12px;
+  }
+
+  .sk-choice-sketch {
+    max-width: 66px;
+    padding: 5px;
+    border-radius: 9px;
+  }
+
+  .sk-choice-word {
+    font-size: 0.84rem;
+  }
+
+  .sk-choice-len {
+    font-size: 0.64rem;
+    padding: 1px 6px;
+  }
+
+  .sk-choice-hint {
+    display: block;
+  }
+
   .sk-canvas-card {
     padding: 10px;
     border-radius: 16px;

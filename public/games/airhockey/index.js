@@ -16,7 +16,10 @@ const DRAG_FOR_MAX_POWER = 40; // table units of pull-back for 100% speed
 const FRAME_INTERVAL_MS = 22; // ~45 sampled frames/sec interpolated smoothly at 60fps
 const GOAL_HOLD_MS = 620;
 
+const MAX_CANVAS_DIM = 2048;
+
 let rootEl = null;
+let canvasWrapEl = null;
 let canvasEl = null;
 let ctx2d = null;
 let resizeObserver = null;
@@ -384,12 +387,12 @@ function patchHud(state, ctx) {
 }
 
 function resizeCanvas() {
-  if (!canvasEl) return;
-  const rect = canvasEl.getBoundingClientRect();
+  if (!canvasEl || !canvasWrapEl) return;
+  const rect = canvasWrapEl.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  const nextW = Math.max(1, Math.round(rect.width * dpr));
-  const nextH = Math.max(1, Math.round(rect.height * dpr));
+  const nextW = Math.max(1, Math.min(MAX_CANVAS_DIM, Math.round(rect.width * dpr)));
+  const nextH = Math.max(1, Math.min(MAX_CANVAS_DIM, Math.round(rect.height * dpr)));
   if (canvasEl.width !== nextW || canvasEl.height !== nextH) {
     canvasEl.width = nextW;
     canvasEl.height = nextH;
@@ -1206,6 +1209,10 @@ function tickFrame(now) {
 
   // Render scene
   resizeCanvas();
+  if (!canvasEl.width || !canvasEl.height) {
+    rafId = requestAnimationFrame(tickFrame);
+    return;
+  }
   const theme = readThemePalette();
   const scaleX = canvasEl.width / table.width;
   const scaleY = canvasEl.height / table.height;
@@ -1360,6 +1367,11 @@ export default {
       cancelAnimationFrame(rafId);
       rafId = null;
     }
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    }
+    detachCanvasListeners();
 
     rootEl = container;
     currentCtx = ctx;
@@ -1378,14 +1390,15 @@ export default {
     syncBodiesFromState(state);
 
     rootEl.innerHTML = buildShell(state, ctx);
+    canvasWrapEl = rootEl.querySelector('.ah-canvas-wrap');
     canvasEl = rootEl.querySelector('.ah-canvas');
     ctx2d = canvasEl ? canvasEl.getContext('2d') : null;
     attachCanvasListeners();
     resizeCanvas();
 
-    if (typeof ResizeObserver !== 'undefined' && canvasEl) {
+    if (typeof ResizeObserver !== 'undefined' && canvasWrapEl) {
       resizeObserver = new ResizeObserver(() => resizeCanvas());
-      resizeObserver.observe(canvasEl);
+      resizeObserver.observe(canvasWrapEl);
     }
 
     rafId = requestAnimationFrame(tickFrame);
@@ -1437,6 +1450,7 @@ export default {
     }
     detachCanvasListeners();
     rootEl = null;
+    canvasWrapEl = null;
     canvasEl = null;
     ctx2d = null;
     currentState = null;

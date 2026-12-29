@@ -1,5 +1,7 @@
 /* Sketch & Guess (Pictionary for Two) client plugin for Iddaram */
 
+import { getWordSampleSvg } from './samples.js';
+
 const LOGICAL_W = 800;
 const LOGICAL_H = 600;
 const PAPER_LIGHT = '#FFFDF9';
@@ -726,6 +728,7 @@ function renderChoosingOverlay(state) {
         const letterCount = word.replace(/\s+/g, '').length;
         return `
           <button type="button" class="sk-choice-btn" data-choice="${escapeHtml(word)}">
+            <span class="sk-choice-sketch" aria-hidden="true">${getWordSampleSvg(word)}</span>
             <span class="sk-choice-word">${escapeHtml(word)}</span>
             <span class="sk-choice-len">${letterCount} letters</span>
           </button>
@@ -738,6 +741,7 @@ function renderChoosingOverlay(state) {
       <h3 class="sk-choosing-title">Pick a secret word</h3>
       <p class="sk-choosing-sub">Keep it secret — your partner will try to guess your sketch!</p>
       <div class="sk-choice-list">${choicesHtml}</div>
+      <div class="sk-choice-hint" aria-hidden="true">Swipe to see all options →</div>
     `;
 
     ui.choosingBox.querySelectorAll('.sk-choice-btn').forEach((btn) => {

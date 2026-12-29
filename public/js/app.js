@@ -2240,18 +2240,41 @@ function renderGameSetupModal(gameId, mode = state.setupMode || 'lobby') {
 }
 
 // Dynamic Game Module Loader (automatically cache-busted per server deploy)
-async function ensureGameModule(gameId) {
-  const ver = window.__IDDARAM_VERSION__ ? `?v=${encodeURIComponent(window.__IDDARAM_VERSION__)}` : '';
+const pendingGameCss = new Map();
+
+function loadGameStylesheet(gameId, ver) {
   const cssId = `game-css-${gameId}`;
-  if (!state.loadedCss.has(cssId)) {
+  if (state.loadedCss.has(cssId)) {
+    return pendingGameCss.get(cssId) || Promise.resolve();
+  }
+  state.loadedCss.add(cssId);
+  const promise = new Promise((resolve) => {
     const link = document.createElement('link');
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, 2500);
     link.id = cssId;
     link.rel = 'stylesheet';
     link.href = `/games/${gameId}/style.css${ver}`;
+    link.addEventListener('load', done, { once: true });
+    link.addEventListener('error', done, { once: true });
     document.head.appendChild(link);
-    state.loadedCss.add(cssId);
-  }
-  const mod = await import(`/games/${gameId}/index.js${ver}`);
+  });
+  pendingGameCss.set(cssId, promise);
+  return promise;
+}
+
+async function ensureGameModule(gameId) {
+  const ver = window.__IDDARAM_VERSION__ ? `?v=${encodeURIComponent(window.__IDDARAM_VERSION__)}` : '';
+  const [, mod] = await Promise.all([
+    loadGameStylesheet(gameId, ver),
+    import(`/games/${gameId}/index.js${ver}`),
+  ]);
   return mod.default || mod;
 }
 

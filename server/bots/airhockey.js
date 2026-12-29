@@ -118,6 +118,15 @@ function buildCandidates(striker, puck, seat, oppGoalY) {
   return candidates;
 }
 
+function computeBotDelayMs(viewState, baseDelayMs) {
+  const lastShot = viewState?.lastShot;
+  const frameCount = Array.isArray(lastShot?.frames) ? lastShot.frames.length : 0;
+  if (frameCount < 2) return baseDelayMs;
+  const replayMs = Math.max(520, Math.min(1850, (frameCount - 1) * 22));
+  const goalHoldMs = lastShot.goalSeat === 0 || lastShot.goalSeat === 1 ? 620 : 0;
+  return Math.min(3400, replayMs + goalHoldMs + 280);
+}
+
 function chooseAction({ viewState, seat, settings, difficulty = 'medium', rng = Math.random } = {}) {
   if (!viewState || viewState.status !== 'playing') return null;
   if (viewState.turnSeat !== seat) return null;
@@ -140,7 +149,7 @@ function chooseAction({ viewState, seat, settings, difficulty = 'medium', rng = 
     return {
       action: 'flick',
       payload: makeVelocity(baseAngle + noise, speed),
-      delayMs: 700,
+      delayMs: computeBotDelayMs(viewState, 700),
     };
   }
 
@@ -164,11 +173,11 @@ function chooseAction({ viewState, seat, settings, difficulty = 'medium', rng = 
       return {
         action: 'flick',
         payload: makeVelocity(directAngle, MAX_LAUNCH_SPEED * 0.85),
-        delayMs: 650,
+        delayMs: computeBotDelayMs(viewState, 650),
       };
     }
 
-    return { action: 'flick', payload: candidate, delayMs: 650 };
+    return { action: 'flick', payload: candidate, delayMs: computeBotDelayMs(viewState, 650) };
   }
 
   // hard: simulate direct, corner, and bank shots using the server's exact physics.
@@ -197,7 +206,7 @@ function chooseAction({ viewState, seat, settings, difficulty = 'medium', rng = 
 
   const idx = Math.floor(rng() * bestShots.length);
   const chosen = bestShots[Math.max(0, Math.min(bestShots.length - 1, idx))] || candidates[0];
-  return { action: 'flick', payload: chosen, delayMs: 600 };
+  return { action: 'flick', payload: chosen, delayMs: computeBotDelayMs(viewState, 600) };
 }
 
 module.exports = {

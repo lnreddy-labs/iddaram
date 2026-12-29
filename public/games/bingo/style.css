@@ -763,9 +763,13 @@
     display: flex;
   }
 
+  .bg-partner-card {
+    display: none;
+  }
+
   .bg-side-panel {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
     gap: 12px;
   }
 }
