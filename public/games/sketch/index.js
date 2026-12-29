@@ -74,6 +74,8 @@ let lastRenderedPhaseKey = null;
 let lastWordDisplayKey = null;
 let lastGuessLogKey = null;
 let lastGuessCount = 0;
+let showSampleRef = false;
+let lastSampleRoundKey = null;
 
 function getPaperColor() {
   const isDark =
@@ -130,6 +132,13 @@ function buildShell(container) {
           <div class="sk-word-display" data-el="wordDisplay"></div>
         </div>
         <div class="sk-prompt-right" data-el="promptRight"></div>
+        <div class="sk-sample-drawer hidden" data-el="sampleDrawer">
+          <div class="sk-sample-pad" data-el="samplePad" aria-hidden="true"></div>
+          <div class="sk-sample-meta">
+            <strong>Sample sketch guide</strong>
+            <span>Only you can see this — use it for quick inspiration anytime.</span>
+          </div>
+        </div>
       </div>
 
       <!-- Round Over Banner (shown during roundOver phase above canvas so art stays visible!) -->
@@ -259,6 +268,8 @@ function buildShell(container) {
     promptLabel: q('promptLabel'),
     wordDisplay: q('wordDisplay'),
     promptRight: q('promptRight'),
+    sampleDrawer: q('sampleDrawer'),
+    samplePad: q('samplePad'),
     roundOverBanner: q('roundOverBanner'),
     roHeadline: q('roHeadline'),
     roWord: q('roWord'),
@@ -741,7 +752,7 @@ function renderChoosingOverlay(state) {
       <h3 class="sk-choosing-title">Pick a secret word</h3>
       <p class="sk-choosing-sub">Keep it secret — your partner will try to guess your sketch!</p>
       <div class="sk-choice-list">${choicesHtml}</div>
-      <div class="sk-choice-hint" aria-hidden="true">Swipe to see all options →</div>
+      <div class="sk-choice-hint" aria-hidden="true">Swipe to see all ${state.wordChoices.length} options →</div>
     `;
 
     ui.choosingBox.querySelectorAll('.sk-choice-btn').forEach((btn) => {
@@ -876,13 +887,39 @@ function renderView(state) {
   ui.promptBanner.classList.toggle('is-guesser', Boolean(!state.isDrawer && isDrawing));
   ui.promptBanner.classList.toggle('hidden', isRoundOver || isFinished);
 
-  const wordDisplayKey = `${state.roundNumber}:${state.currentRound}:${state.phase}:${state.isDrawer}:${state.secretWord || ''}:${state.maskedWord || ''}:${state.hintsUsed || 0}`;
+  const sampleRoundKey = `${state.roundNumber}:${state.currentRound}:${state.phase}:${state.isDrawer}:${state.secretWord || ''}`;
+  if (sampleRoundKey !== lastSampleRoundKey) {
+    lastSampleRoundKey = sampleRoundKey;
+    showSampleRef = false;
+  }
+
+  const syncSampleDrawer = () => {
+    const canShow = Boolean(isDrawing && state.isDrawer && state.secretWord);
+    const open = canShow && showSampleRef;
+    ui.sampleDrawer.classList.toggle('hidden', !open);
+    if (open) {
+      ui.samplePad.innerHTML = getWordSampleSvg(state.secretWord);
+    } else {
+      ui.samplePad.innerHTML = '';
+    }
+    const toggleBtn = ui.promptRight.querySelector('[data-el="sampleToggleBtn"]');
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('is-open', open);
+      toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggleBtn.textContent = open ? '🙈 Hide sample' : '👀 Show sample';
+    }
+  };
+
+  const wordDisplayKey = `${state.roundNumber}:${state.currentRound}:${state.phase}:${state.isDrawer}:${state.secretWord || ''}:${state.maskedWord || ''}:${state.hintsUsed || 0}:${(state.wordChoices || []).length}`;
   if (wordDisplayKey !== lastWordDisplayKey) {
     lastWordDisplayKey = wordDisplayKey;
     if (isChoosing) {
+      const choiceCount = Array.isArray(state.wordChoices) && state.wordChoices.length > 0
+        ? state.wordChoices.length
+        : 5;
       ui.promptLabel.textContent = state.isDrawer ? 'Your Turn to Sketch' : 'Get Ready';
       ui.wordDisplay.innerHTML = state.isDrawer
-        ? '<span class="sk-prompt-hint">Choose 1 of 3 words on the canvas below</span>'
+        ? `<span class="sk-prompt-hint">Choose 1 of ${choiceCount} words on the canvas below</span>`
         : `<span class="sk-prompt-hint">${escapeHtml(drawer.name)} is picking a secret word…</span>`;
       ui.promptRight.innerHTML = '';
     } else if (isDrawing) {
@@ -890,7 +927,20 @@ function renderView(state) {
         ui.promptLabel.textContent = 'Draw this word';
         ui.wordDisplay.innerHTML = `<span class="sk-secret-word">${escapeHtml((state.secretWord || '').toUpperCase())}</span>`;
         const ptsLeft = (state.hintsUsed || 0) === 0 ? '2 pts' : '1 pt';
-        ui.promptRight.innerHTML = `<span class="sk-pts-pill">${ptsLeft} if guessed</span>`;
+        ui.promptRight.innerHTML = `
+          <button type="button" class="sk-sample-toggle" data-el="sampleToggleBtn" aria-expanded="${showSampleRef ? 'true' : 'false'}">
+            ${showSampleRef ? '🙈 Hide sample' : '👀 Show sample'}
+          </button>
+          <span class="sk-pts-pill">${ptsLeft} if guessed</span>
+        `;
+        const toggleBtn = ui.promptRight.querySelector('[data-el="sampleToggleBtn"]');
+        if (toggleBtn) {
+          toggleBtn.addEventListener('click', () => {
+            showSampleRef = !showSampleRef;
+            ctxRef?.audio?.click?.();
+            syncSampleDrawer();
+          });
+        }
       } else {
         ui.promptLabel.textContent = `Guess ${drawer.name}'s sketch (${state.wordLength} letters)`;
         ui.wordDisplay.innerHTML = `<div class="sk-slots">${renderMaskedSlotsHtml(state.maskedWord)}</div>`;
@@ -901,6 +951,7 @@ function renderView(state) {
       }
     }
   }
+  syncSampleDrawer();
 
   // Round Over Banner
   ui.roundOverBanner.classList.toggle('hidden', !isRoundOver);
@@ -1033,6 +1084,8 @@ export default {
     lastWordDisplayKey = null;
     lastGuessLogKey = null;
     lastGuessCount = 0;
+    showSampleRef = false;
+    lastSampleRoundKey = null;
 
     ui = buildShell(container);
     buildToolbarControls();
@@ -1094,5 +1147,7 @@ export default {
     lastRenderedPhaseKey = null;
     lastWordDisplayKey = null;
     lastGuessLogKey = null;
+    showSampleRef = false;
+    lastSampleRoundKey = null;
   },
 };

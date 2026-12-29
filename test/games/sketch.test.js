@@ -32,7 +32,7 @@ test('sketch plugin exports required metadata, schema, and curated word bank', (
   const lowerAll = sketch.ALL_WORDS.map((w) => w.toLowerCase());
   assert.equal(new Set(lowerAll).size, lowerAll.length, 'Word bank should have no duplicates');
   for (const cat of ['food', 'animals', 'everyday', 'romance']) {
-    assert.ok(sketch.WORD_BANK[cat].length >= 24, `Category ${cat} should support 8 rounds * 3 choices`);
+    assert.ok(sketch.WORD_BANK[cat].length >= 24, `Category ${cat} should support full rounds with 5 choices`);
   }
 });
 
@@ -45,7 +45,7 @@ test('validateSettings handles valid and invalid inputs safely', () => {
   assert.deepEqual(sketch.validateSettings({ rounds: 100, category: null }), { rounds: 4, category: 'mixed' });
 });
 
-test('initState deals 3 unique choices and enforces anti-cheat during choosing and drawing', () => {
+test('initState deals 5 unique choices and enforces anti-cheat during choosing and drawing', () => {
   const state = sketch.initState({
     settings: { rounds: 4, category: 'animals' },
     players: PLAYERS,
@@ -57,8 +57,8 @@ test('initState deals 3 unique choices and enforces anti-cheat during choosing a
   assert.equal(state.drawerSeat, 0);
   assert.equal(state.guesserSeat, 1);
   assert.equal(state.turnSeat, 0);
-  assert.equal(state.wordChoices.length, 3);
-  assert.equal(new Set(state.wordChoices).size, 3);
+  assert.equal(state.wordChoices.length, 5);
+  assert.equal(new Set(state.wordChoices).size, 5);
   for (const w of state.wordChoices) {
     assert.ok(sketch.WORD_BANK.animals.includes(w));
   }
@@ -397,7 +397,7 @@ test('sketch plugin integrates cleanly with GameRegistry and HubRoomManager', ()
 
   const view0Before = rooms.serializeForPlayer(room, 0);
   const view1Before = rooms.serializeForPlayer(room, 1);
-  assert.equal(view0Before.game.state.wordChoices.length, 3);
+  assert.equal(view0Before.game.state.wordChoices.length, 5);
   assert.equal(view1Before.game.state.wordChoices, null);
   assert.equal(view1Before.game.state.secretWord, null);
 

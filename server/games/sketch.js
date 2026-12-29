@@ -8,7 +8,7 @@ const MAX_STROKES = 250;
 const MAX_POINTS_PER_STROKE = 200;
 const MAX_HINTS = 2;
 const MAX_GUESSES_PER_ROUND = 100;
-const WORD_CHOICES_COUNT = 3;
+const WORD_CHOICES_COUNT = 5;
 
 const WORD_BANK = Object.freeze({
   food: Object.freeze([
