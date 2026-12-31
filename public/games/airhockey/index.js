@@ -575,11 +575,17 @@ function finishReplay() {
     goalBannerTimer = setTimeout(() => {
       goalBannerTimer = null;
       hideGoalBanner();
-    }, 1100);
+      if (currentState?.status === 'finished') {
+        currentCtx?.onReplayFinished?.();
+      }
+    }, GOAL_HOLD_MS);
   }
   if (currentState) {
     syncBodiesFromState(currentState);
     patchHud(currentState, currentCtx);
+    if (!hadGoal && currentState.status === 'finished') {
+      currentCtx?.onReplayFinished?.();
+    }
   }
 }
 

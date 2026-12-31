@@ -819,7 +819,7 @@ function finishReplay() {
         : shot.rimHits > 0
           ? 'RIM & IN!'
           : 'SWISH!';
-      showBanner(title, `${shooter.name} shoots again!`);
+      showBanner(title, shotState.status === 'finished' ? 'Rack cleared!' : `${shooter.name} shoots again!`);
       currentCtx?.confetti?.(shot.bounceBonusTriggered ? 85 : 50);
     } else {
       showBanner(shot.rimHits > 0 ? 'OFF THE RIM!' : 'MISS', `Next: ${getPlayer(currentCtx?.players || [], shotState.turnSeat ?? 1 - shot.seat).name}`, 'is-miss');
@@ -839,6 +839,9 @@ function finishReplay() {
         drainQueue();
       } else {
         patchHud(nextState, currentCtx);
+        if (nextState.status === 'finished') {
+          currentCtx?.onReplayFinished?.();
+        }
       }
     }, hit ? HOLD_MS_SINK : HOLD_MS_MISS);
   }

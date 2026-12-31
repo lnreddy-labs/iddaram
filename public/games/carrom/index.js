@@ -586,10 +586,10 @@ function finishReplay() {
     } else if (shot.pocketedQueen) {
       showBanner('QUEEN POCKETED!', `Cover it on the next shot`, 'is-queen');
     } else if (shot.pocketedMineCount > 1) {
-      showBanner(`${shot.pocketedMineCount}× COMBO!`, `${shooter.name} shoots again!`);
+      showBanner(`${shot.pocketedMineCount}× COMBO!`, shotState.status === 'finished' ? 'Board cleared!' : `${shooter.name} shoots again!`);
       currentCtx?.confetti?.(42);
     } else {
-      showBanner('NICE POCKET!', `${shooter.name} shoots again!`);
+      showBanner('NICE POCKET!', shotState.status === 'finished' ? 'Board cleared!' : `${shooter.name} shoots again!`);
     }
     patchHud(currentState || shotState, currentCtx);
 
@@ -603,6 +603,9 @@ function finishReplay() {
       } else if (currentState) {
         syncVisualsFromState(currentState);
         patchHud(currentState, currentCtx);
+        if (currentState.status === 'finished') {
+          currentCtx?.onReplayFinished?.();
+        }
       }
     }, SHOT_HOLD_MS);
     return;
@@ -617,6 +620,9 @@ function finishReplay() {
   if (currentState) {
     syncVisualsFromState(currentState);
     patchHud(currentState, currentCtx);
+    if (currentState.status === 'finished') {
+      currentCtx?.onReplayFinished?.();
+    }
   }
 }
 

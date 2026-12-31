@@ -74,6 +74,8 @@ const state = {
   lastCelebrateAt: 0,
   lastEndSoundAt: 0,
   victoryDismissed: false,
+  victoryRevealPending: false,
+  pendingEndResult: null,
   victoryTimer: null,
   lastRoundKey: null,
   lastSeenChatId: null,
@@ -414,6 +416,8 @@ function hideVictoryOverlay() {
     clearTimeout(state.victoryTimer);
     state.victoryTimer = null;
   }
+  state.victoryRevealPending = false;
+  state.pendingEndResult = null;
   $('victory-overlay')?.classList.add('hidden');
 }
 
@@ -644,27 +648,74 @@ function openNightRecap(pl, players = []) {
   celebrateConfetti(90);
 }
 
-function scheduleVictoryReveal() {
+function isDelayedReplayGame(gameId) {
+  return gameId === 'airhockey' || gameId === 'carrom' || gameId === 'cuppong';
+}
+
+function getReplayRevealDelayMs(r) {
+  const gameId = r?.game?.id;
+  const frames = Array.isArray(r?.game?.state?.lastShot?.frames) ? r.game.state.lastShot.frames : [];
+  // Primary trigger is ctx.onReplayFinished() from the game client once the shot lands.
+  // These values act purely as a generous fallback if a tab is backgrounded / rAF throttled.
+  if (gameId === 'carrom') {
+    if (frames.length < 2) return 380;
+    const durationMs = Math.max(600, Math.min(2000, (frames.length - 1) * 24));
+    return durationMs + 2200;
+  }
+  if (gameId === 'cuppong') {
+    if (frames.length < 2) return 380;
+    const durationMs = Math.max(700, Math.min(2000, frames.length * 28));
+    return durationMs + 2400;
+  }
+  if (gameId === 'airhockey') {
+    if (frames.length < 2) return 380;
+    const durationMs = Math.max(520, Math.min(1850, (frames.length - 1) * 22));
+    return durationMs + 2100;
+  }
+  if (gameId === 'ludo') return 1500;
+  if (gameId === 'snakesladders') return 680;
+  return 380;
+}
+
+function triggerVictoryRevealNow() {
+  if (state.victoryTimer) {
+    clearTimeout(state.victoryTimer);
+    state.victoryTimer = null;
+  }
+  const r = state.room;
+  const res = state.pendingEndResult || r?.game?.result;
+  state.victoryRevealPending = false;
+  state.pendingEndResult = null;
+  if (r?.status !== 'finished' || !res) return;
+
+  if (res.isTie) {
+    playEndSound('tie');
+  } else if (res.winnerSeat === r.mySeat) {
+    playEndSound('win');
+    haptics([30, 40, 30]);
+  } else {
+    playEndSound('lose');
+  }
+
+  renderResultBanner();
+  if (!state.victoryDismissed) {
+    if (!res.isTie && res.winnerSeat === r.mySeat) {
+      celebrateConfetti(160, { grand: true, force: true });
+    } else if (res.isTie) {
+      celebrateConfetti(90, { grand: false, force: true });
+    }
+    renderVictoryOverlay();
+  }
+}
+
+function scheduleVictoryReveal(pendingResult = null) {
   if (state.victoryDismissed) return;
   if (state.victoryTimer) return;
-  const gameId = state.room?.game?.id;
-  // Brief pause on dice/physics replay games so players see their winning move land first
-  const delay =
-    gameId === 'ludo' ? 1500
-      : (gameId === 'airhockey' || gameId === 'carrom' || gameId === 'cuppong') ? 1650
-      : gameId === 'snakesladders' ? 680
-      : 380;
+  if (pendingResult) state.pendingEndResult = pendingResult;
+  const delay = getReplayRevealDelayMs(state.room);
   state.victoryTimer = setTimeout(() => {
     state.victoryTimer = null;
-    if (state.room?.status === 'finished' && !state.victoryDismissed) {
-      const res = state.room.game?.result;
-      if (res && !res.isTie && res.winnerSeat === state.room.mySeat) {
-        celebrateConfetti(160, { grand: true, force: true });
-      } else if (res && res.isTie) {
-        celebrateConfetti(90, { grand: false, force: true });
-      }
-      renderVictoryOverlay();
-    }
+    triggerVictoryRevealNow();
   }, delay);
 }
 
@@ -2329,6 +2380,9 @@ function makeGameContext() {
     confetti: celebrateConfetti,
     haptics,
     toast: showToast,
+    onReplayFinished() {
+      if (state.victoryRevealPending) triggerVictoryRevealNow();
+    },
     get mySeat() { return state.room?.mySeat ?? 0; },
     get players() { return state.room?.players || []; },
     get settings() { return state.room?.gameSettings || {}; },
@@ -2579,7 +2633,7 @@ function renderUndoBanner() {
 function renderResultBanner() {
   const banner = $('result-banner');
   const r = state.room;
-  if (r?.status !== 'finished' || !r.game?.result) {
+  if (r?.status !== 'finished' || !r.game?.result || state.victoryRevealPending) {
     banner.classList.add('hidden');
     return;
   }
@@ -3449,12 +3503,17 @@ socket.on('game:event', (data) => {
   if (data?.finished && data.result && state.room) {
     const r = state.room;
     const res = data.result;
+    const gameId = data.gameId || r.game?.id || '';
+    const deferReveal = isDelayedReplayGame(gameId);
     window.__iddaramTrack?.('game_finished', {
-      gameId: data.gameId || r.game?.id || '',
+      gameId,
       isBot: Boolean(r.isBotRoom),
       draw: Boolean(res.isTie),
     });
-    if (res.isTie) {
+    if (deferReveal) {
+      state.victoryRevealPending = true;
+      state.pendingEndResult = res;
+    } else if (res.isTie) {
       playEndSound('tie');
     } else if (res.winnerSeat === r.mySeat) {
       playEndSound('win');
@@ -3495,7 +3554,7 @@ socket.on('game:event', (data) => {
       renderAuthUI();
     }
     renderRoom(data?.event || null);
-    scheduleVictoryReveal();
+    scheduleVictoryReveal(res);
     return;
   }
   if (state.room) renderRoom(data?.event || null);
