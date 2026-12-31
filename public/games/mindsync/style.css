@@ -1,0 +1,250 @@
+/* Mind Sync — Glowing Wavelength dial plugin styles */
+
+.ms-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ms-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ms-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  color: var(--ink-muted);
+}
+
+.ms-pill.is-accent {
+  background: var(--plum-soft, #F2ECF9);
+  border-color: var(--plum, #7A5BA8);
+  color: var(--plum, #7A5BA8);
+}
+
+.ms-prompt-card {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  text-align: center;
+}
+
+.ms-topic {
+  font-family: var(--font-display);
+  font-size: 1.24rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.ms-clue-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  border: 1.5px solid var(--gold);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.ms-spectrum-labels {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.ms-lbl-left { color: var(--p0); text-align: left; }
+.ms-lbl-right { color: var(--p1); text-align: right; }
+
+/* Semicircle Dial */
+.ms-dial-wrap {
+  position: relative;
+  width: min(100%, 400px);
+  padding: 10px 10px 4px;
+  border-radius: 26px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+
+.ms-dial-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.ms-dial-svg.is-locked {
+  cursor: default;
+}
+
+.ms-needle {
+  transition: transform 0.08s linear;
+  transform-origin: 200px 210px;
+}
+
+.ms-needle.is-animated {
+  transition: transform 0.55s cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.ms-dial-readout {
+  text-align: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  margin-top: -6px;
+  padding-bottom: 6px;
+}
+
+/* Controls */
+.ms-controls {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-clue-form {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+}
+
+.ms-clue-input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-strong, var(--border));
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 600;
+  outline: none;
+}
+
+.ms-clue-input:focus {
+  border-color: var(--plum, #7A5BA8);
+}
+
+.ms-btn {
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  padding: 12px 24px;
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, var(--p0), var(--plum, #7A5BA8));
+  box-shadow: 0 8px 20px rgba(122, 91, 168, 0.28);
+  cursor: pointer;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.ms-btn:active { transform: scale(0.97); }
+.ms-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.ms-btn-ghost {
+  appearance: none;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* Reveal Card */
+.ms-reveal {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--p0-soft), var(--p1-soft));
+  border: 2px solid var(--gold);
+  text-align: center;
+  animation: msPop 0.34s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.ms-reveal-score {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--ink);
+}
+
+.ms-reveal-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--gold-dark, #B67D14);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-mode="dark"] .ms-reveal-label {
+  color: var(--gold);
+}
+
+.ms-reveal-meta {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.ms-history {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ms-hchip {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+}
+
+@keyframes msPop {
+  0% { transform: scale(0.9); opacity: 0.4; }
+  100% { transform: scale(1); opacity: 1; }
+}

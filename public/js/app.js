@@ -29,7 +29,7 @@ import {
 } from './firebase-bundle.js';
 
 const DEFAULT_TITLE = 'Iddaram — Play Games Together';
-const CATEGORIES = ['All', 'Favorites', '3D', 'Quick', 'Strategy', 'Board', 'Word', 'Classic'];
+const CATEGORIES = ['All', 'Favorites', 'Originals', '3D', 'Quick', 'Strategy', 'Board', 'Word', 'Classic'];
 const HISTORY_ENABLED = true;
 
 const socket = io();
@@ -227,7 +227,7 @@ const SIGNIN_GATE_COPY = {
   bot: {
     icon: '🤖',
     title: 'Play vs Iddaram Bot',
-    desc: 'Sign in with Google to challenge Iddaram Bot solo across 19 games on Easy, Medium, or Hard!',
+    desc: 'Sign in with Google to challenge Iddaram Bot solo across 23 games on Easy, Medium, or Hard!',
   },
 };
 
@@ -649,13 +649,20 @@ function openNightRecap(pl, players = []) {
 }
 
 function isDelayedReplayGame(gameId) {
-  return gameId === 'airhockey' || gameId === 'carrom' || gameId === 'cuppong';
+  return (
+    gameId === 'airhockey' ||
+    gameId === 'carrom' ||
+    gameId === 'cuppong' ||
+    gameId === 'mindsync' ||
+    gameId === 'perfectcut' ||
+    gameId === 'halfhalf'
+  );
 }
 
 function getReplayRevealDelayMs(r) {
   const gameId = r?.game?.id;
   const frames = Array.isArray(r?.game?.state?.lastShot?.frames) ? r.game.state.lastShot.frames : [];
-  // Primary trigger is ctx.onReplayFinished() from the game client once the shot lands.
+  // Primary trigger is ctx.onReplayFinished() from the game client once the shot/reveal lands.
   // These values act purely as a generous fallback if a tab is backgrounded / rAF throttled.
   if (gameId === 'carrom') {
     if (frames.length < 2) return 380;
@@ -672,6 +679,8 @@ function getReplayRevealDelayMs(r) {
     const durationMs = Math.max(520, Math.min(1850, (frames.length - 1) * 22));
     return durationMs + 2100;
   }
+  if (gameId === 'mindsync' || gameId === 'perfectcut') return 4200;
+  if (gameId === 'halfhalf') return 5600;
   if (gameId === 'ludo') return 1500;
   if (gameId === 'snakesladders') return 680;
   return 380;
@@ -1253,6 +1262,7 @@ function syncBotLobbyBar(r) {
 /* ---------- Home: You card, sheets, OTP, discovery ---------- */
 
 const MOOD_ROWS = [
+  { key: 'originals', title: '✨ Iddaram Originals', ids: ['mindsync', 'blindrank', 'perfectcut', 'halfhalf'] },
   { key: 'quick', title: '⚡ Quick & silly', ids: ['cuppong', 'carrom', 'airhockey', 'rps', 'tictactoe', 'sos', 'memory'] },
   { key: 'think', title: '♟️ Think together', ids: ['chess', 'checkers', 'othello', 'connect4', 'battleship', 'dotsboxes'] },
   { key: 'words', title: '✏️ Words & drawing', ids: ['sketch', 'wordduel', 'trivia'] },

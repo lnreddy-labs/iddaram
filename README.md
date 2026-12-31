@@ -2,11 +2,16 @@
 
 A cozy, real-time two-player online games hub for **friends, couples, and family** — built with **Node.js, Express 5, and Socket.IO 4**.
 
-Share **one room link** with someone you want to play with and hop seamlessly between 20 games — complete with a live session scoreboard, **live WebRTC voice chat**, emoji reactions, mini chat, Spin the Wheel picker, Game Night playlists, Cozy Night dark mode, installable **PWA** support (iOS & Android Home Screen), and optional free-tier PostgreSQL history sync.
+Share **one room link** with someone you want to play with and hop seamlessly between 24 games — complete with a live session scoreboard, **live WebRTC voice chat**, emoji reactions, mini chat, Spin the Wheel picker, Game Night playlists, Cozy Night dark mode, installable **PWA** support (iOS & Android Home Screen), and optional free-tier PostgreSQL history sync.
 
 Your standalone [`duo-bingo`](../bingo) repository stays completely untouched.
 
-## Games Included (20)
+## Games Included (24)
+
+- **Mind Sync** — Wavelength-style glowing dial duel with simultaneous Same Brain % mode and clue-giving mode, plus Story-ready PNG share cards.
+- **Blind Rank 1–5** — Viral blind ranking showdown across curated prompt packs with Taste Match % reveals and biggest plot-twist highlights.
+- **Perfect Cut** — Head-to-head precision duel (freehand Circle, Slice 50/50, blind 4.00s Hold, 90° Angle, and Midpoint) scored by live geometry.
+- **Half & Half** — Split-canvas mystery stitch (Exquisite Corpse) where players draw top & bottom separately from seam stubs, then reveal a stitched gallery.
 
 - **Duo Bingo** — 5×5 and 9×9 grids, auto-cross on both boards, hidden opponent grid, Double BINGO tie detection, and side-by-side end reveal.
 - **Tic-Tac-Toe** — Classic 3×3 plus strategic **Ultimate 9-Board** mode.

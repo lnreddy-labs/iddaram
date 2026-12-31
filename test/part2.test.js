@@ -131,7 +131,7 @@ test('GET /play/:gameId, /?room=...&game=..., 404 unknown game, XSS escaping, an
     assert.ok(escaped.includes('\\u003c/script\\u003e'));
     assert.ok(escaped.includes('&quot;Game&quot;'));
 
-    // GET /sitemap.xml lists /, /privacy.html, /terms.html, and all 20 games
+    // GET /sitemap.xml lists /, /privacy.html, /terms.html, and all 24 games
     const sitemapRes = await fetch(`${base}/sitemap.xml`);
     assert.equal(sitemapRes.status, 200);
     assert.match(sitemapRes.headers.get('content-type') || '', /application\/xml/i);
@@ -141,7 +141,7 @@ test('GET /play/:gameId, /?room=...&game=..., 404 unknown game, XSS escaping, an
     assert.ok(xml.includes('<loc>https://iddaram.cloud.run/privacy.html</loc>'));
     assert.ok(xml.includes('<loc>https://iddaram.cloud.run/terms.html</loc>'));
     const allGames = srv.registry.listMeta();
-    assert.equal(allGames.length, 20);
+    assert.equal(allGames.length, 24);
     for (const g of allGames) {
       assert.ok(
         xml.includes(`<loc>https://iddaram.cloud.run/play/${encodeURIComponent(g.id)}</loc>`),

@@ -195,12 +195,30 @@ const ART = {
       `<path d="M${x - 10} ${y}H${x + 10}L${x + 7.5} ${y + 22}H${x - 7.5}Z" fill="${c}"/><ellipse cx="${x}" cy="${y}" rx="10" ry="4" fill="${SURF}"/><ellipse${NS} cx="${x}" cy="${y}" rx="6.5" ry="2.2" fill="${G}" fill-opacity=".7"/>`;
     return `${shadow(60, 104, 44)}${cup(44, 52, P0)}${cup(76, 52, P0)}${cup(60, 62, P0)}${cup(36, 76, P1)}${cup(60, 76, P1)}${cup(84, 76, P1)}<path d="M26 24Q52 10 60 44" stroke="${G}" stroke-opacity="1" stroke-dasharray="3 4"/><circle cx="26" cy="24" r="8.5" fill="${SURF}"/><circle${NS} cx="23.5" cy="21.5" r="2.2" fill="${GS}"/>${spark(88, 28, 6)}${dot(48, 22, 2.5)}`;
   },
+
+  mindsync() {
+    return `${shadow(60, 102, 46)}<path d="M18 82A42 42 0 0 1 102 82Z" fill="${CREAM}"/><path d="M26 82A34 34 0 0 1 56 49L60 82Z" fill="${P0S}" stroke="none"/><path d="M64 49A34 34 0 0 1 94 82L60 82Z" fill="${P1S}" stroke="none"/><path d="M52 49A34 34 0 0 1 68 49L60 82Z" fill="${G}" stroke="none"/><path d="M60 82L45 36" stroke="${P0}" stroke-opacity="1" stroke-width="5"/><path d="M60 82L74 38" stroke="${P1}" stroke-opacity="1" stroke-width="5"/><circle cx="60" cy="82" r="9" fill="${INK}"/><circle${NS} cx="60" cy="82" r="3.5" fill="${SURF}"/>${spark(60, 22, 7)}${dot(28, 38, 2.5, P0)}${dot(92, 38, 2.5, P1)}`;
+  },
+
+  blindrank() {
+    const row = (y, num, c, w) =>
+      `<rect x="20" y="${y}" width="80" height="16" rx="5" fill="${CREAM}"/><rect${NS} x="24" y="${y + 3}" width="16" height="10" rx="3" fill="${c}"/>${txt(32, y + 11.5, 8.5, SURF, num)}<rect${NS} x="46" y="${y + 5.5}" width="${w}" height="5" rx="2.5" fill="${c}" fill-opacity=".65"/>`;
+    return `${shadow(60, 106, 44)}${row(18, '1', G, 46)}${row(38, '2', P0, 38)}${row(58, '3', P1, 42)}${row(78, '4', PLUM, 28)}${spark(98, 20, 6)}${dot(14, 52, 2.5, P0)}`;
+  },
+
+  perfectcut() {
+    return `${shadow(60, 104, 44)}<circle cx="60" cy="58" r="36" fill="${P0S}"/><circle cx="60" cy="58" r="34" stroke="${G}" stroke-opacity=".9" stroke-dasharray="5 5" stroke-width="2.5"/><path d="M36 34C64 16 96 42 84 74C74 96 34 94 28 66C24 48 30 38 36 34Z" stroke="${P1}" stroke-opacity="1" stroke-width="4.5"/><path d="M22 72L96 42" stroke="${P0}" stroke-opacity="1" stroke-width="3.5"/><circle${NS} cx="60" cy="58" r="3.5" fill="${INK}"/>${spark(92, 26, 6)}${dot(26, 26, 2.5, G)}`;
+  },
+
+  halfhalf() {
+    return `${shadow(60, 106, 40)}<rect x="26" y="14" width="68" height="44" rx="10" fill="${P0S}"/><rect x="26" y="62" width="68" height="44" rx="10" fill="${P1S}"/><circle cx="60" cy="36" r="14" fill="${SURF}"/><circle${NS} cx="55" cy="34" r="2.3" fill="${INK}"/><circle${NS} cx="65" cy="34" r="2.3" fill="${INK}"/><path d="M55 41Q60 45 65 41" stroke-width="2.2"/><path d="M50 50V58M70 50V58" stroke="${P0}" stroke-opacity="1" stroke-width="3.5"/><path d="M50 62V86H40M70 62V86H80" stroke="${P1}" stroke-opacity="1" stroke-width="3.5"/><path d="M16 60H104" stroke="${G}" stroke-opacity="1" stroke-dasharray="4 4" stroke-width="2.5"/>${spark(98, 22, 6)}${dot(18, 86, 2.5, PLUM)}`;
+  },
 };
 
 const FALLBACK = () =>
   `${shadow(60, 96, 34)}<circle cx="46" cy="60" r="22" fill="${P0}"/><circle cx="74" cy="60" r="22" fill="${P1}" fill-opacity=".92"/>${spark(60, 26, 8)}${dot(86, 30)}${spark(30, 92, 4)}`;
 
-/** Ids with bespoke artwork (all 20 Iddaram games). */
+/** Ids with bespoke artwork (all 24 Iddaram games). */
 export const GAME_ART_IDS = Object.freeze(Object.keys(ART));
 
 /**

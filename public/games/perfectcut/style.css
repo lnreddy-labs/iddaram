@@ -1,0 +1,224 @@
+/* Perfect Cut — Viral Precision Duel Styles */
+
+.pc-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pc-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pc-chip {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  color: var(--ink-muted);
+}
+
+.pc-chip.is-accent {
+  background: var(--p1-soft);
+  border-color: var(--p1);
+  color: var(--p1-dark, #1E5E5A);
+}
+
+.pc-prompt {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  text-align: center;
+  box-shadow: var(--shadow-sm);
+}
+
+.pc-title {
+  font-family: var(--font-display);
+  font-size: 1.24rem;
+  font-weight: 800;
+}
+
+.pc-sub {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.pc-stage {
+  position: relative;
+  width: min(100%, 360px);
+  aspect-ratio: 1 / 1;
+  border-radius: 24px;
+  background: var(--surface);
+  border: 2px solid var(--border-strong, var(--border));
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pc-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.pc-hold-btn {
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  border: 5px solid var(--p1);
+  background: radial-gradient(circle at 35% 30%, var(--p1-soft), var(--surface));
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 12px 30px var(--p1-ring);
+  transition: transform 0.14s ease, background 0.18s ease;
+}
+
+.pc-hold-btn.is-holding {
+  transform: scale(0.94);
+  background: radial-gradient(circle, var(--gold-soft), var(--p1-soft));
+  border-color: var(--gold);
+}
+
+.pc-hold-sub {
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.pc-bar-stage {
+  width: 100%;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.pc-bar {
+  position: relative;
+  width: 100%;
+  height: 36px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--p0-soft), var(--gold-soft), var(--p1-soft));
+  border: 2px solid var(--p1);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.pc-bar-marker {
+  position: absolute;
+  top: -8px;
+  width: 6px;
+  height: 52px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+}
+
+.pc-bar-marker.seat-0 { background: var(--p0); }
+.pc-bar-marker.seat-1 { background: var(--p1); }
+.pc-bar-marker.truth { background: var(--gold); width: 4px; opacity: 0.9; }
+
+.pc-reveal {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--p0-soft), var(--p1-soft));
+  border: 2px solid var(--gold);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pc-reveal-row {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  gap: 8px;
+}
+
+.pc-score-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pc-score-name {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.pc-score-val {
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 800;
+}
+
+.pc-score-box.seat-0 .pc-score-val { color: var(--p0); }
+.pc-score-box.seat-1 .pc-score-val { color: var(--p1); }
+
+.pc-score-det {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.pc-btn {
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  padding: 11px 22px;
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, var(--p1), var(--gold));
+  box-shadow: 0 8px 20px var(--p1-ring);
+  cursor: pointer;
+}
+
+.pc-btn-ghost {
+  appearance: none;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
