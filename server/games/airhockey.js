@@ -356,7 +356,7 @@ function clampSettledBodies(puck, s0, s1, bumpers) {
   puck.x = Math.max(PUCK_RADIUS, Math.min(TABLE_WIDTH - PUCK_RADIUS, puck.x));
   puck.y = Math.max(PUCK_RADIUS, Math.min(TABLE_HEIGHT - PUCK_RADIUS, puck.y));
 
-  // Final overlap separation pass
+  // Final overlap separation pass with post-pass bounds clamping
   for (let pass = 0; pass < 3; pass += 1) {
     for (const b of bumpers) {
       resolveFixedCircle(puck, b.x, b.y, b.r, 0);
@@ -366,6 +366,12 @@ function clampSettledBodies(puck, s0, s1, bumpers) {
     resolveCircleCircle(s0, s1, 0);
     resolveCircleCircle(s0, puck, 0);
     resolveCircleCircle(s1, puck, 0);
+    for (const s of [s0, s1]) {
+      s.x = Math.max(STRIKER_RADIUS, Math.min(TABLE_WIDTH - STRIKER_RADIUS, s.x));
+      s.y = Math.max(STRIKER_RADIUS, Math.min(TABLE_HEIGHT - STRIKER_RADIUS, s.y));
+    }
+    puck.x = Math.max(PUCK_RADIUS, Math.min(TABLE_WIDTH - PUCK_RADIUS, puck.x));
+    puck.y = Math.max(PUCK_RADIUS, Math.min(TABLE_HEIGHT - PUCK_RADIUS, puck.y));
   }
 }
 

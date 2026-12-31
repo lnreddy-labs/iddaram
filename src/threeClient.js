@@ -1,0 +1,32 @@
+// Shared tree-shaken Three.js runtime for Iddaram 3D games.
+// Bundled lazily to public/js/three-bundle.js via `npm run build:three`.
+// Deliberately excluded from sw.js SHELL_ASSETS so 2D games load zero extra bytes.
+export {
+  Scene,
+  PerspectiveCamera,
+  WebGLRenderer,
+  Color,
+  Fog,
+  AmbientLight,
+  HemisphereLight,
+  DirectionalLight,
+  PointLight,
+  Group,
+  Mesh,
+  BoxGeometry,
+  CylinderGeometry,
+  SphereGeometry,
+  CircleGeometry,
+  RingGeometry,
+  PlaneGeometry,
+  TorusGeometry,
+  MeshStandardMaterial,
+  MeshBasicMaterial,
+  CanvasTexture,
+  Vector2,
+  Vector3,
+  DoubleSide,
+  PCFShadowMap,
+  SRGBColorSpace,
+  ACESFilmicToneMapping,
+} from 'three';

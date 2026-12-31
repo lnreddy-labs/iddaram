@@ -82,6 +82,11 @@ function buildCandidates(striker, puck, seat, oppGoalY) {
   const ghostLeftCorner = aimGhostBall(striker, puck, GOAL_MIN_X + 4, oppGoalY);
   const ghostRightCorner = aimGhostBall(striker, puck, GOAL_MAX_X - 4, oppGoalY);
 
+  // Safe lateral clearing targets (useful when puck is behind striker / near own goal)
+  const midY = TABLE_HEIGHT * 0.5;
+  const ghostLeftSide = aimGhostBall(striker, puck, 8, midY);
+  const ghostRightSide = aimGhostBall(striker, puck, TABLE_WIDTH - 8, midY);
+
   const candidates = [];
   const addAngle = (angle, speeds) => {
     for (const speed of speeds) {
@@ -104,12 +109,32 @@ function buildCandidates(striker, puck, seat, oppGoalY) {
   addAngle(ghostLeftBank, [MAX_LAUNCH_SPEED, MAX_LAUNCH_SPEED * 0.85]);
   addAngle(ghostRightBank, [MAX_LAUNCH_SPEED, MAX_LAUNCH_SPEED * 0.85]);
 
+  // Lateral clear / escape shots (prevents own-goals when puck is behind striker)
+  addAngle(ghostLeftSide, [MAX_LAUNCH_SPEED * 0.88]);
+  addAngle(ghostRightSide, [MAX_LAUNCH_SPEED * 0.88]);
+
   // Fallback direct hits toward puck center (useful when puck is behind/beside striker)
   addAngle(directToPuck, [MAX_LAUNCH_SPEED, MAX_LAUNCH_SPEED * 0.72]);
-  addAngle(directToPuck - 0.12, [MAX_LAUNCH_SPEED * 0.9]);
-  addAngle(directToPuck + 0.12, [MAX_LAUNCH_SPEED * 0.9]);
-  addAngle(directToPuck - 0.25, [MAX_LAUNCH_SPEED * 0.85]);
-  addAngle(directToPuck + 0.25, [MAX_LAUNCH_SPEED * 0.85]);
+  addAngle(directToPuck - 0.14, [MAX_LAUNCH_SPEED * 0.88]);
+  addAngle(directToPuck + 0.14, [MAX_LAUNCH_SPEED * 0.88]);
+  addAngle(directToPuck - 0.3, [MAX_LAUNCH_SPEED * 0.82]);
+  addAngle(directToPuck + 0.3, [MAX_LAUNCH_SPEED * 0.82]);
+
+  // Defensive repositioning angles (go behind the puck without blasting own goal)
+  const puckBehind = seat === 0 ? puck.y > striker.y + 4 : puck.y < striker.y - 4;
+  if (puckBehind) {
+    const behindY = seat === 0
+      ? Math.min(TABLE_HEIGHT - STRIKER_RADIUS - 6, puck.y + STRIKER_RADIUS + PUCK_RADIUS + 4)
+      : Math.max(STRIKER_RADIUS + 6, puck.y - STRIKER_RADIUS - PUCK_RADIUS - 4);
+    const goLeftX = Math.max(STRIKER_RADIUS + 4, puck.x - 24);
+    const goRightX = Math.min(TABLE_WIDTH - STRIKER_RADIUS - 4, puck.x + 24);
+    addAngle(Math.atan2(behindY - striker.y, goLeftX - striker.x), [MAX_LAUNCH_SPEED * 0.65]);
+    addAngle(Math.atan2(behindY - striker.y, goRightX - striker.x), [MAX_LAUNCH_SPEED * 0.65]);
+    // Pure retreat toward own goal line beside the puck
+    const retreatAngle = seat === 0 ? Math.PI / 2 : -Math.PI / 2;
+    addAngle(retreatAngle - 0.45, [MAX_LAUNCH_SPEED * 0.7]);
+    addAngle(retreatAngle + 0.45, [MAX_LAUNCH_SPEED * 0.7]);
+  }
 
   // Defensive clearing angle straight toward opponent end if stuck
   const forwardAngle = seat === 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -124,7 +149,19 @@ function computeBotDelayMs(viewState, baseDelayMs) {
   if (frameCount < 2) return baseDelayMs;
   const replayMs = Math.max(520, Math.min(1850, (frameCount - 1) * 22));
   const goalHoldMs = lastShot.goalSeat === 0 || lastShot.goalSeat === 1 ? 620 : 0;
-  return Math.min(3400, replayMs + goalHoldMs + 280);
+  // Extra breathing room so mobile clients finish replaying & showing goal banner cleanly
+  return Math.min(4200, replayMs + goalHoldMs + 580);
+}
+
+function simulateCandidate(puck, strikers, seat, cand, tableStyle) {
+  return simulateFlick({
+    puck,
+    strikers,
+    seat,
+    vx: cand.vx,
+    vy: cand.vy,
+    tableStyle,
+  });
 }
 
 function chooseAction({ viewState, seat, settings, difficulty = 'medium', rng = Math.random } = {}) {
@@ -135,78 +172,98 @@ function chooseAction({ viewState, seat, settings, difficulty = 'medium', rng = 
   const striker = viewState.strikers?.[seat];
   if (!puck || !striker) return null;
 
+  const opp = seat === 0 ? 1 : 0;
   const tableStyle = settings?.tableStyle || viewState.settings?.tableStyle || 'classic';
   const oppGoalY = seat === 0 ? 0 : TABLE_HEIGHT;
   const ownGoalY = seat === 0 ? TABLE_HEIGHT : 0;
-  const gx = goalCenterX();
 
   const level = difficulty === 'easy' || difficulty === 'hard' ? difficulty : 'medium';
+  const candidates = buildCandidates(striker, puck, seat, oppGoalY);
+
+  // Score every candidate using the exact physics engine (fast: <1ms for ~24 candidates)
+  const evaluated = candidates.map((cand) => {
+    const sim = simulateCandidate(puck, viewState.strikers, seat, cand, tableStyle);
+    const score = evaluateSim(sim, seat, oppGoalY, ownGoalY);
+    return { cand, sim, score };
+  });
+
+  const nonOwnGoals = evaluated.filter((e) => e.sim.goalSeat !== opp);
+  const pool = nonOwnGoals.length > 0 ? nonOwnGoals : evaluated;
 
   if (level === 'easy') {
-    const baseAngle = Math.atan2(puck.y - striker.y, puck.x - striker.x);
-    const noise = (rng() - 0.5) * 0.52;
-    const speed = MAX_LAUNCH_SPEED * (0.55 + rng() * 0.3);
-    return {
-      action: 'flick',
-      payload: makeVelocity(baseAngle + noise, speed),
-      delayMs: computeBotDelayMs(viewState, 700),
-    };
-  }
-
-  if (level === 'medium') {
-    const ghostAngle = aimGhostBall(striker, puck, gx, oppGoalY);
-    const noise = (rng() - 0.5) * 0.16;
-    const speed = MAX_LAUNCH_SPEED * (0.82 + rng() * 0.18);
-    const candidate = makeVelocity(ghostAngle + noise, speed);
-
-    // Quick safety check to avoid obvious own-goal.
-    const sim = simulateFlick({
-      puck,
-      strikers: viewState.strikers,
-      seat,
-      vx: candidate.vx,
-      vy: candidate.vy,
-      tableStyle,
-    });
-    if (sim.goalSeat === (seat === 0 ? 1 : 0) || !sim.puckHit) {
-      const directAngle = Math.atan2(puck.y - striker.y, puck.x - striker.x);
+    // Easy feels friendly and beatable: zero suicidal own-goals, gentle rallies,
+    // and still takes open straight goals ~35% of the time so matches finish cleanly.
+    const hits = pool.filter((e) => e.sim.puckHit);
+    const winning = hits.filter((e) => e.sim.goalSeat === seat);
+    if (winning.length > 0 && rng() < 0.35) {
       return {
         action: 'flick',
-        payload: makeVelocity(directAngle, MAX_LAUNCH_SPEED * 0.85),
-        delayMs: computeBotDelayMs(viewState, 650),
+        payload: winning[Math.floor(rng() * winning.length)].cand,
+        delayMs: computeBotDelayMs(viewState, 760),
       };
     }
 
-    return { action: 'flick', payload: candidate, delayMs: computeBotDelayMs(viewState, 650) };
-  }
-
-  // hard: simulate direct, corner, and bank shots using the server's exact physics.
-  const candidates = buildCandidates(striker, puck, seat, oppGoalY);
-  let bestScore = -Infinity;
-  let bestShots = [];
-
-  for (const cand of candidates) {
-    const sim = simulateFlick({
-      puck,
-      strikers: viewState.strikers,
-      seat,
-      vx: cand.vx,
-      vy: cand.vy,
-      tableStyle,
-    });
-    const score = evaluateSim(sim, seat, oppGoalY, ownGoalY);
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestShots = [cand];
-    } else if (score === bestScore) {
-      bestShots.push(cand);
+    const gentleCandidates = [];
+    const baseAngle = Math.atan2(puck.y - striker.y, puck.x - striker.x);
+    for (let i = 0; i < 6; i += 1) {
+      const noise = (rng() - 0.5) * 0.44;
+      const speed = MAX_LAUNCH_SPEED * (0.58 + rng() * 0.28);
+      const cand = makeVelocity(baseAngle + noise, speed);
+      const sim = simulateCandidate(puck, viewState.strikers, seat, cand, tableStyle);
+      if (sim.goalSeat !== opp && sim.puckHit) {
+        gentleCandidates.push({ cand, sim, score: evaluateSim(sim, seat, oppGoalY, ownGoalY) });
+      }
     }
+
+    let chosen;
+    if (gentleCandidates.length > 0 && rng() < 0.65) {
+      gentleCandidates.sort((a, b) => b.score - a.score);
+      const pick = Math.floor(rng() * Math.min(3, gentleCandidates.length));
+      chosen = gentleCandidates[pick].cand;
+    } else if (hits.length > 0) {
+      hits.sort((a, b) => b.score - a.score);
+      const pick = Math.min(hits.length - 1, Math.floor(rng() * Math.min(6, hits.length)));
+      chosen = hits[pick].cand;
+    } else {
+      pool.sort((a, b) => b.score - a.score);
+      chosen = pool[0].cand;
+    }
+    return { action: 'flick', payload: chosen, delayMs: computeBotDelayMs(viewState, 760) };
   }
 
+  if (level === 'medium') {
+    // Medium plays solid human-like shots: zero intentional own goals,
+    // occasional goal conversion (45%), and natural variance on rally shots.
+    const safeSorted = [...pool].sort((a, b) => b.score - a.score);
+    const winning = safeSorted.filter((e) => e.sim.goalSeat === seat);
+    const nonWinning = safeSorted.filter((e) => e.sim.goalSeat !== seat && e.sim.puckHit);
+
+    if (winning.length > 0 && rng() < 0.45) {
+      const idx = Math.floor(rng() * winning.length);
+      return {
+        action: 'flick',
+        payload: winning[idx].cand,
+        delayMs: computeBotDelayMs(viewState, 680),
+      };
+    }
+
+    const rallyPool = nonWinning.length > 0 ? nonWinning : safeSorted;
+    const topPool = rallyPool.slice(0, Math.min(6, rallyPool.length));
+    const chosenEntry = topPool[Math.floor(rng() * topPool.length)] || safeSorted[0];
+    return {
+      action: 'flick',
+      payload: chosenEntry.cand,
+      delayMs: computeBotDelayMs(viewState, 680),
+    };
+  }
+
+  // hard: pick the highest-scoring safe direct, corner, bank, or defensive escape shot
+  pool.sort((a, b) => b.score - a.score);
+  const bestScore = pool[0].score;
+  const bestShots = pool.filter((e) => e.score === bestScore);
   const idx = Math.floor(rng() * bestShots.length);
-  const chosen = bestShots[Math.max(0, Math.min(bestShots.length - 1, idx))] || candidates[0];
-  return { action: 'flick', payload: chosen, delayMs: computeBotDelayMs(viewState, 600) };
+  const chosen = bestShots[Math.max(0, Math.min(bestShots.length - 1, idx))].cand;
+  return { action: 'flick', payload: chosen, delayMs: computeBotDelayMs(viewState, 620) };
 }
 
 module.exports = {

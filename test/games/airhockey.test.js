@@ -378,3 +378,38 @@ test('airhockey integrates cleanly with GameRegistry and HubRoomManager', () => 
   assert.equal(s1View.game.state.shotCount, 1);
   assert.deepEqual(s0View.game.state.lastShot, s1View.game.state.lastShot);
 });
+
+test('airhockey bot avoids own-goal suicide when puck is behind its striker', () => {
+  const airhockeyBot = require('../../server/bots/airhockey');
+  const state = {
+    ...airhockey.initState({ starterSeat: 1, settings: { targetGoals: 3, tableStyle: 'classic' } }),
+    puck: { x: 50, y: 18 },
+    strikers: [
+      { x: 50, y: 128 },
+      { x: 50, y: 42 },
+    ],
+  };
+
+  for (const difficulty of ['easy', 'medium', 'hard']) {
+    for (let i = 0; i < 10; i += 1) {
+      const seedRng = () => ((i * 37 + 13) % 100) / 100;
+      const decision = airhockeyBot.chooseAction({
+        viewState: state,
+        seat: 1,
+        settings: state.settings,
+        difficulty,
+        rng: seedRng,
+      });
+      assert.ok(decision && decision.action === 'flick');
+      const res = airhockey.handleAction({
+        state,
+        seat: 1,
+        action: decision.action,
+        payload: decision.payload,
+        players: PLAYERS,
+      });
+      assert.equal(res.error, undefined);
+      assert.equal(res.state.lastShot.ownGoal, false, `${difficulty} bot scored own goal when puck was behind striker`);
+    }
+  }
+});

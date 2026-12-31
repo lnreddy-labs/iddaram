@@ -29,7 +29,7 @@ import {
 } from './firebase-bundle.js';
 
 const DEFAULT_TITLE = 'Iddaram — Play Games Together';
-const CATEGORIES = ['All', 'Favorites', 'Quick', 'Strategy', 'Board', 'Word', 'Classic'];
+const CATEGORIES = ['All', 'Favorites', '3D', 'Quick', 'Strategy', 'Board', 'Word', 'Classic'];
 const HISTORY_ENABLED = true;
 
 const socket = io();
@@ -225,7 +225,7 @@ const SIGNIN_GATE_COPY = {
   bot: {
     icon: '🤖',
     title: 'Play vs Iddaram Bot',
-    desc: 'Sign in with Google to challenge Iddaram Bot solo across 17 games on Easy, Medium, or Hard!',
+    desc: 'Sign in with Google to challenge Iddaram Bot solo across 19 games on Easy, Medium, or Hard!',
   },
 };
 
@@ -648,8 +648,12 @@ function scheduleVictoryReveal() {
   if (state.victoryDismissed) return;
   if (state.victoryTimer) return;
   const gameId = state.room?.game?.id;
-  // Brief pause on dice/animation games so players see their winning move land first
-  const delay = gameId === 'ludo' ? 1500 : gameId === 'snakesladders' ? 680 : 380;
+  // Brief pause on dice/physics replay games so players see their winning move land first
+  const delay =
+    gameId === 'ludo' ? 1500
+      : (gameId === 'airhockey' || gameId === 'carrom' || gameId === 'cuppong') ? 1650
+      : gameId === 'snakesladders' ? 680
+      : 380;
   state.victoryTimer = setTimeout(() => {
     state.victoryTimer = null;
     if (state.room?.status === 'finished' && !state.victoryDismissed) {
@@ -1198,7 +1202,7 @@ function syncBotLobbyBar(r) {
 /* ---------- Home: You card, sheets, OTP, discovery ---------- */
 
 const MOOD_ROWS = [
-  { key: 'quick', title: '⚡ Quick & silly', ids: ['rps', 'tictactoe', 'sos', 'airhockey', 'memory'] },
+  { key: 'quick', title: '⚡ Quick & silly', ids: ['cuppong', 'carrom', 'airhockey', 'rps', 'tictactoe', 'sos', 'memory'] },
   { key: 'think', title: '♟️ Think together', ids: ['chess', 'checkers', 'othello', 'connect4', 'battleship', 'dotsboxes'] },
   { key: 'words', title: '✏️ Words & drawing', ids: ['sketch', 'wordduel', 'trivia'] },
   { key: 'board', title: '🎲 Board classics', ids: ['ludo', 'snakesladders', 'mancala', 'bingo'] },

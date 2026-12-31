@@ -2,11 +2,11 @@
 
 A cozy, real-time two-player online games hub for **friends, couples, and family** — built with **Node.js, Express 5, and Socket.IO 4**.
 
-Share **one room link** with someone you want to play with and hop seamlessly between 18 games — complete with a live session scoreboard, **live WebRTC voice chat**, emoji reactions, mini chat, Spin the Wheel picker, Game Night playlists, Cozy Night dark mode, installable **PWA** support (iOS & Android Home Screen), and optional free-tier PostgreSQL history sync.
+Share **one room link** with someone you want to play with and hop seamlessly between 20 games — complete with a live session scoreboard, **live WebRTC voice chat**, emoji reactions, mini chat, Spin the Wheel picker, Game Night playlists, Cozy Night dark mode, installable **PWA** support (iOS & Android Home Screen), and optional free-tier PostgreSQL history sync.
 
 Your standalone [`duo-bingo`](../bingo) repository stays completely untouched.
 
-## Games Included (18)
+## Games Included (20)
 
 - **Duo Bingo** — 5×5 and 9×9 grids, auto-cross on both boards, hidden opponent grid, Double BINGO tie detection, and side-by-side end reveal.
 - **Tic-Tac-Toe** — Classic 3×3 plus strategic **Ultimate 9-Board** mode.
@@ -26,6 +26,8 @@ Your standalone [`duo-bingo`](../bingo) repository stays completely untouched.
 - **Memory Match** — Cozy card-flipping pairs duel with combo streaks and customizable grid sizes.
 - **Couple Trivia** — Fast-paced head-to-head trivia and fun prompts across curated categories.
 - **Air Hockey** — 2D tabletop flick arcade duel with glowing rails, wall bank shots, optional pinball bumpers, and crisp 60fps physics replays.
+- **Carrom** — Wooden tabletop flick game with striker baseline slider, Quick/Classic coin racks, Cover Queen (+3) bonus rule, and crisp physics replays.
+- **Cup Pong 3D** — Three.js 3D tabletop pong with swipe-to-arc throws, live 3D trajectory preview, rim/table bounce physics, and optional Bounce = 2 cups rule.
 
 ## Run Locally
 

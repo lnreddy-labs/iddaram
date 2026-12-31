@@ -204,7 +204,7 @@ function injectNoscriptSummary(html, noscriptHtml) {
   return `${html}\n${noscriptHtml}`;
 }
 
-function renderPageHtml(rawHtml, version, { gameMeta = null, canonicalUrl = '', origin = DEFAULT_PUBLIC_ORIGIN, roomCode = '', gameCount = 18 } = {}) {
+function renderPageHtml(rawHtml, version, { gameMeta = null, canonicalUrl = '', origin = DEFAULT_PUBLIC_ORIGIN, roomCode = '', gameCount = 20 } = {}) {
   const siteOrigin = String(origin || DEFAULT_PUBLIC_ORIGIN).replace(/\/+$/, '');
   const ogImage = `${siteOrigin}/icons/og-card.png`;
   const cleanRoomCode = normalizeRoomCode(String(roomCode || ''));
@@ -220,10 +220,10 @@ function renderPageHtml(rawHtml, version, { gameMeta = null, canonicalUrl = '', 
 
   let title = cleanRoomCode
     ? 'Join my match on Iddaram!'
-    : 'Iddaram — Play 18 Two-Player Games Together';
+    : `Iddaram — Play ${gameCount} Two-Player Games Together`;
   let description = cleanRoomCode
     ? 'Tap to join — no download needed. Play cozy real-time two-player games together with live voice chat.'
-    : 'One link, no download. Play SOS, Ludo, Word Duel, Bingo, Chess, Sketch & Guess and 12 more cozy games with friends, couples, and family.';
+    : `One link, no download. Play Carrom, Cup Pong 3D, Air Hockey, SOS, Ludo, Word Duel, Bingo, Chess and more cozy games with friends, couples, and family.`;
   let canonical = canonicalUrl || `${siteOrigin}/`;
   let ogUrl = canonical;
   const scripts = [`window.__IDDARAM_VERSION__=${safeJsonForScript(version)};`];

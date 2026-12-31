@@ -7,8 +7,8 @@ const { pathToFileURL } = require('node:url');
 
 const ROOT = path.join(__dirname, '..');
 const EXPECTED_IDS = [
-  'airhockey', 'battleship', 'bingo', 'checkers', 'chess', 'connect4',
-  'dotsboxes', 'ludo', 'mancala', 'memory', 'othello', 'rps',
+  'airhockey', 'battleship', 'bingo', 'carrom', 'checkers', 'chess', 'connect4',
+  'cuppong', 'dotsboxes', 'ludo', 'mancala', 'memory', 'othello', 'rps',
   'sketch', 'snakesladders', 'sos', 'tictactoe', 'trivia', 'wordduel',
 ];
 
@@ -16,7 +16,7 @@ async function loadArt() {
   return import(pathToFileURL(path.join(ROOT, 'public/js/gameArt.js')).href);
 }
 
-test('gameArt exposes art for all 18 games', async () => {
+test('gameArt exposes art for all 20 games', async () => {
   const { GAME_ART_IDS } = await loadArt();
   assert.deepEqual([...GAME_ART_IDS].sort(), [...EXPECTED_IDS].sort());
 });

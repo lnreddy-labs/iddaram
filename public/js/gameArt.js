@@ -185,12 +185,22 @@ const ART = {
     const fingers = (x0, ys, h, c) => ys.map((y, i) => `<rect x="${x0 + i * 9}" y="${y}" width="9" height="${h}" rx="4.5" fill="${c}"/>`).join('');
     return `${shadow(60, 104, 46)}<rect x="18" y="90" width="28" height="11" rx="3" fill="${SURF}"/>${fingers(14, [50, 47, 48, 51], 20, P0)}<rect x="14" y="60" width="36" height="34" rx="12" fill="${P0}"/><path d="M14 72H38a5 5 0 0 1 0 10H22" fill="${P0}"/><rect x="74" y="90" width="28" height="11" rx="3" fill="${SURF}"/><rect x="60" y="62" width="9" height="26" rx="4.5" fill="${P1}" transform="rotate(-32 64 84)"/>${fingers(70, [30, 24, 26, 34], 40, P1)}<rect x="70" y="58" width="36" height="36" rx="12" fill="${P1}"/><path d="M80 66v8M88 66v8M96 66v8" stroke-width="2" stroke-opacity=".5"/>${spark(56, 28, 8)}${dot(44, 22)}${dot(62, 46, 2.5)}${spark(108, 20, 4)}`;
   },
+
+  carrom() {
+    return `${shadow(60, 104, 46)}<rect x="14" y="14" width="92" height="92" rx="12" fill="${CREAM}" stroke-width="6"/><circle${NS} cx="24" cy="24" r="6" fill="${INK}"/><circle${NS} cx="96" cy="24" r="6" fill="${INK}"/><circle${NS} cx="24" cy="96" r="6" fill="${INK}"/><circle${NS} cx="96" cy="96" r="6" fill="${INK}"/><circle cx="60" cy="56" r="14" stroke="${G}" stroke-opacity=".8" stroke-width="2"/><path d="M36 36L46 46M84 36L74 46M36 84L46 74M84 84L74 74" stroke-opacity=".35" stroke-width="2"/><circle cx="60" cy="56" r="7" fill="${P0}"/><circle cx="48" cy="56" r="6" fill="${SURF}"/><circle cx="72" cy="56" r="6" fill="${INK}"/><circle cx="60" cy="84" r="8" fill="${P1}"/><path d="M30 84H50M70 84H90" stroke="${P1}" stroke-opacity=".7" stroke-width="2"/>${spark(84, 34, 5)}${dot(34, 44, 2.5, P0)}`;
+  },
+
+  cuppong() {
+    const cup = (x, y, c) =>
+      `<path d="M${x - 10} ${y}H${x + 10}L${x + 7.5} ${y + 22}H${x - 7.5}Z" fill="${c}"/><ellipse cx="${x}" cy="${y}" rx="10" ry="4" fill="${SURF}"/><ellipse${NS} cx="${x}" cy="${y}" rx="6.5" ry="2.2" fill="${G}" fill-opacity=".7"/>`;
+    return `${shadow(60, 104, 44)}${cup(44, 52, P0)}${cup(76, 52, P0)}${cup(60, 62, P0)}${cup(36, 76, P1)}${cup(60, 76, P1)}${cup(84, 76, P1)}<path d="M26 24Q52 10 60 44" stroke="${G}" stroke-opacity="1" stroke-dasharray="3 4"/><circle cx="26" cy="24" r="8.5" fill="${SURF}"/><circle${NS} cx="23.5" cy="21.5" r="2.2" fill="${GS}"/>${spark(88, 28, 6)}${dot(48, 22, 2.5)}`;
+  },
 };
 
 const FALLBACK = () =>
   `${shadow(60, 96, 34)}<circle cx="46" cy="60" r="22" fill="${P0}"/><circle cx="74" cy="60" r="22" fill="${P1}" fill-opacity=".92"/>${spark(60, 26, 8)}${dot(86, 30)}${spark(30, 92, 4)}`;
 
-/** Ids with bespoke artwork (the 18 Iddaram games). */
+/** Ids with bespoke artwork (all 20 Iddaram games). */
 export const GAME_ART_IDS = Object.freeze(Object.keys(ART));
 
 /**

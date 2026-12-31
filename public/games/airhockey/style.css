@@ -6,7 +6,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  max-width: 560px;
+  max-width: 620px;
   margin: 0 auto;
   font-family: var(--font-sans);
   color: var(--ink);
@@ -18,7 +18,7 @@
 .ah-hud {
   width: 100%;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
 }
@@ -210,8 +210,8 @@
 /* Rink Stage Container */
 .ah-stage-shell {
   position: relative;
-  width: min(100%, 360px, calc(64vh * 0.625));
-  min-width: 240px;
+  width: min(100%, 336px, calc(54vh * 0.625));
+  min-width: 230px;
   padding: 8px;
   border-radius: 24px;
   background: linear-gradient(155deg, var(--surface) 0%, var(--surface-soft) 100%);
@@ -267,15 +267,19 @@
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 0.62rem;
+  font-size: 0.6rem;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   pointer-events: none;
   z-index: 3;
-  opacity: 0.85;
+  opacity: 0.88;
+  white-space: nowrap;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   backdrop-filter: blur(4px);
 }
 

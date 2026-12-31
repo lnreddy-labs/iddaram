@@ -29,7 +29,9 @@ let currentState = null;
 let currentCtx = null;
 
 let pendingLock = false;
+let pendingShotId = null;
 let lastAnimatedShotId = 0;
+let queuedState = null;
 
 // Live rendered positions in canonical table coordinates
 let visualPuck = { x: 50, y: 80 };
@@ -268,7 +270,7 @@ function buildShell(state, ctx) {
 
         <div class="ah-center-hud">
           <div class="ah-score-line" data-score-line="1">
-            You <strong>${myScore}</strong> — <strong>${oppScore}</strong> Partner<span class="ah-dot">·</span>First to ${targetGoals}
+            You <strong>${myScore}</strong> — <strong>${oppScore}</strong> ${escapeHtml(opp.name)}<span class="ah-dot">·</span>First to ${targetGoals}
           </div>
           <div class="ah-badge-row">
             <span class="${turnBadgeCls}" data-turn-badge="1">${turnBadgeText}</span>
@@ -280,7 +282,7 @@ function buildShell(state, ctx) {
           <span class="ah-pscore" data-score="opp">${oppScore}</span>
           <div class="ah-pmeta">
             <span class="ah-pname">${escapeHtml(opp.name)}</span>
-            <span class="ah-prole">Partner · Top Goal</span>
+            <span class="ah-prole">Top Goal</span>
           </div>
           <span class="ah-avatar seat-${oppSeat}">${playerToken(opp, oppSeat)}</span>
         </div>
@@ -315,10 +317,11 @@ function patchHud(state, ctx) {
   const styleLabel = state.settings?.tableStyle === 'bumpers' ? 'Bumpers' : 'Classic';
 
   // During replay of a goal shot, wait until the goal impact actually triggers before incrementing the displayed score
-  let shownScores = state.scores || [0, 0];
-  if (replay && !replay.goalTriggered && state.lastShot && (state.lastShot.goalSeat === 0 || state.lastShot.goalSeat === 1)) {
+  const shownState = replay?.shotState || state;
+  let shownScores = shownState.scores || [0, 0];
+  if (replay && !replay.goalTriggered && shownState.lastShot && (shownState.lastShot.goalSeat === 0 || shownState.lastShot.goalSeat === 1)) {
     shownScores = [...shownScores];
-    shownScores[state.lastShot.goalSeat] = Math.max(0, shownScores[state.lastShot.goalSeat] - 1);
+    shownScores[shownState.lastShot.goalSeat] = Math.max(0, shownScores[shownState.lastShot.goalSeat] - 1);
   }
 
   const myScore = shownScores[mySeat] ?? 0;
@@ -345,7 +348,7 @@ function patchHud(state, ctx) {
 
   const scoreLine = rootEl.querySelector('[data-score-line]');
   if (scoreLine) {
-    scoreLine.innerHTML = `You <strong>${myScore}</strong> — <strong>${oppScore}</strong> Partner<span class="ah-dot">·</span>First to ${targetGoals}`;
+    scoreLine.innerHTML = `You <strong>${myScore}</strong> — <strong>${oppScore}</strong> ${escapeHtml(opp.name)}<span class="ah-dot">·</span>First to ${targetGoals}`;
   }
 
   const badge = rootEl.querySelector('[data-turn-badge]');
@@ -506,6 +509,7 @@ function startReplay(state, ctx) {
 
   replay = {
     shot,
+    shotState: state,
     frames,
     impacts: Array.isArray(shot.impacts) ? shot.impacts : [],
     nextImpactIdx: 0,
@@ -526,10 +530,23 @@ function startReplay(state, ctx) {
   patchHud(state, ctx);
 }
 
+function drainQueuedReplay() {
+  if (!queuedState || !currentCtx || !rootEl) return;
+  const next = queuedState;
+  queuedState = null;
+  if (next.lastShot?.id && next.lastShot.id !== lastAnimatedShotId) {
+    lastAnimatedShotId = next.lastShot.id;
+    startReplay(next, currentCtx);
+    return;
+  }
+  syncBodiesFromState(currentState || next);
+  patchHud(currentState || next, currentCtx);
+}
+
 function finishReplay() {
   if (!replay) return;
   const hadGoal = replay.shot.goalSeat === 0 || replay.shot.goalSeat === 1;
-  const isOngoing = currentState?.status === 'playing';
+  const isOngoing = (replay.shotState?.status || currentState?.status) === 'playing';
 
   if (hadGoal && isOngoing && !replay.settling) {
     replay.settling = true;
@@ -538,7 +555,9 @@ function finishReplay() {
       replay = null;
       puckTrail = [];
       hideGoalBanner();
-      if (currentState) {
+      if (queuedState) {
+        drainQueuedReplay();
+      } else if (currentState) {
         syncBodiesFromState(currentState);
         patchHud(currentState, currentCtx);
       }
@@ -547,6 +566,11 @@ function finishReplay() {
   }
 
   replay = null;
+  if (queuedState) {
+    hideGoalBanner();
+    drainQueuedReplay();
+    return;
+  }
   if (hadGoal) {
     goalBannerTimer = setTimeout(() => {
       goalBannerTimer = null;
@@ -1133,23 +1157,25 @@ function tickFrame(now) {
 
   // Advance replay interpolation
   if (replay && !replay.settling) {
-    const elapsed = now - replay.startTs;
-    const frac = Math.min(1, elapsed / replay.durationMs);
+    const elapsed = Math.max(0, now - replay.startTs);
+    const frac = Math.max(0, Math.min(1, elapsed / replay.durationMs));
     const totalSegs = Math.max(1, replay.frames.length - 1);
     const framePos = frac * totalSegs;
-    const idx = Math.min(replay.frames.length - 1, Math.floor(framePos));
-    const nextIdx = Math.min(replay.frames.length - 1, idx + 1);
-    const t = framePos - idx;
+    const idx = Math.max(0, Math.min(replay.frames.length - 1, Math.floor(framePos)));
+    const nextIdx = Math.max(0, Math.min(replay.frames.length - 1, idx + 1));
+    const t = Math.max(0, Math.min(1, framePos - idx));
 
     const fa = replay.frames[idx];
-    const fb = replay.frames[nextIdx];
+    const fb = replay.frames[nextIdx] || fa;
     const lerp = (a, b) => a + (b - a) * t;
 
-    visualPuck = { x: lerp(fa.p[0], fb.p[0]), y: lerp(fa.p[1], fb.p[1]) };
-    visualStrikers = [
-      { x: lerp(fa.s0[0], fb.s0[0]), y: lerp(fa.s0[1], fb.s0[1]) },
-      { x: lerp(fa.s1[0], fb.s1[0]), y: lerp(fa.s1[1], fb.s1[1]) },
-    ];
+    if (fa) {
+      visualPuck = { x: lerp(fa.p[0], fb.p[0]), y: lerp(fa.p[1], fb.p[1]) };
+      visualStrikers = [
+        { x: lerp(fa.s0[0], fb.s0[0]), y: lerp(fa.s0[1], fb.s0[1]) },
+        { x: lerp(fa.s1[0], fb.s1[0]), y: lerp(fa.s1[1], fb.s1[1]) },
+      ];
+    }
 
     const pv = toView(visualPuck.x, visualPuck.y, table);
     puckTrail.push({ x: pv.x, y: pv.y });
@@ -1319,6 +1345,7 @@ function releaseDrag(e, cancelled = false) {
   const canonical = toCanonicalVec(viewVx, viewVy);
 
   pendingLock = true;
+  pendingShotId = currentState.lastShot?.id || 0;
   if (canvasEl) canvasEl.classList.remove('is-aimable');
   currentCtx.audio?.click?.();
   currentCtx.haptics?.(12);
@@ -1328,8 +1355,19 @@ function releaseDrag(e, cancelled = false) {
       vx: Math.round(canonical.vx * 1000) / 1000,
       vy: Math.round(canonical.vy * 1000) / 1000,
     })
-  ).finally(() => {
+  ).then((res) => {
+    if (!res?.ok) {
+      pendingLock = false;
+      pendingShotId = null;
+    }
+  }).catch(() => {
     pendingLock = false;
+    pendingShotId = null;
+  }).finally(() => {
+    if (pendingShotId !== null && (currentState?.lastShot?.id || 0) > pendingShotId) {
+      pendingLock = false;
+      pendingShotId = null;
+    }
     if (rootEl && currentState && currentCtx) {
       patchHud(currentState, currentCtx);
     }
@@ -1344,12 +1382,17 @@ function onPointerCancel(e) {
   releaseDrag(e, true);
 }
 
+function onLostPointerCapture(e) {
+  releaseDrag(e, true);
+}
+
 function attachCanvasListeners() {
   if (!canvasEl) return;
   canvasEl.addEventListener('pointerdown', onPointerDown);
   canvasEl.addEventListener('pointermove', onPointerMove);
   canvasEl.addEventListener('pointerup', onPointerUp);
   canvasEl.addEventListener('pointercancel', onPointerCancel);
+  canvasEl.addEventListener('lostpointercapture', onLostPointerCapture);
 }
 
 function detachCanvasListeners() {
@@ -1358,6 +1401,7 @@ function detachCanvasListeners() {
   canvasEl.removeEventListener('pointermove', onPointerMove);
   canvasEl.removeEventListener('pointerup', onPointerUp);
   canvasEl.removeEventListener('pointercancel', onPointerCancel);
+  canvasEl.removeEventListener('lostpointercapture', onLostPointerCapture);
 }
 
 export default {
@@ -1377,6 +1421,8 @@ export default {
     currentCtx = ctx;
     currentState = state;
     pendingLock = false;
+    pendingShotId = null;
+    queuedState = null;
     replay = null;
     drag = null;
     sparks = [];
@@ -1410,13 +1456,21 @@ export default {
     currentState = state;
     currentCtx = ctx;
 
+    // Release pending lock once the server confirms the new shot
+    if (pendingShotId !== null && (state.lastShot?.id || 0) > pendingShotId) {
+      pendingLock = false;
+      pendingShotId = null;
+    }
+
     // Rematch / fresh match reset
     if (!state.lastShot && prevShotId > 0) {
       clearTimers();
       hideGoalBanner();
       replay = null;
+      queuedState = null;
       drag = null;
       pendingLock = false;
+      pendingShotId = null;
       sparks = [];
       puckTrail = [];
       wallFlashes = [];
@@ -1430,8 +1484,12 @@ export default {
 
     const incomingShotId = state.lastShot?.id || 0;
     if (incomingShotId > 0 && incomingShotId !== lastAnimatedShotId) {
-      lastAnimatedShotId = incomingShotId;
-      startReplay(state, ctx);
+      if (replay) {
+        queuedState = state;
+      } else {
+        lastAnimatedShotId = incomingShotId;
+        startReplay(state, ctx);
+      }
     } else if (!replay) {
       syncBodiesFromState(state);
       patchHud(state, ctx);
@@ -1456,6 +1514,8 @@ export default {
     currentState = null;
     currentCtx = null;
     pendingLock = false;
+    pendingShotId = null;
+    queuedState = null;
     replay = null;
     drag = null;
     sparks = [];
